@@ -171,7 +171,7 @@ The B Flow runs in this order:
    German LLM summary and 1–5 thematic tags.
 3. `quality_review` reads the same concept plus its complete, trusted source
    Knowledge Items. It chooses **keep**, **rewrite**, or **split** (2–8 pieces)
-   and proposes complete Markdown texts as JSON, without file write rights.
+   and proposes structured JSON (type and Markdown body, without YAML), without file write rights. The checkpoint key binds the decision to its task; the LLM does not echo the concept ID. Python renders YAML for quality, merge and final-repair replacements.
 4. `apply_quality` is a deterministic Python step. It enforces stable IDs,
    title/path consistency, **exact one-to-one Knowledge Item preservation**
    and source evidence retention before writing `okf-v4/b-reviewed/`.
@@ -271,3 +271,25 @@ remain in the certified B corpus, not the published navigation tree.
   source snapshots, exact Knowledge Item records and the retirement mapping
   to limit reprocessing to affected concepts.
 
+
+### Resume existing quality review checkpoints
+
+Stop any running flow before migrating. From the workspace root, with the
+updated v4 scripts and schemas:
+
+```powershell
+python flow/okf/v4/migrate_quality_reviews.py
+python flow/okf/v4/migrate_quality_reviews.py --apply
+cli-agent-flow run flow/okf/v4/phase-b.toml --workspace .
+```
+
+The first command is read-only. The second backs up every affected original
+under `okf-v4/state-b/quality-review-backups/`, converts valid old reviews
+(including exact checkpoint-key echoes) into the new shape, and removes only
+invalid active review checkpoints after backing them up. Existing new-format
+reviews and all summaries, source-repair proposals and Phase A remain untouched.
+Malformed YAML, mismatched unrelated IDs or invalid Knowledge Item assignments
+are not guessed or silently corrected: these reviews are regenerated.
+Legacy metadata is retained where representable without loss as JSON.
+The migration only covers quality reviews; old merge and final-repair proposals
+from later stages must be regenerated with their new schema if present.

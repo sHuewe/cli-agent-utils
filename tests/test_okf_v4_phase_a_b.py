@@ -209,7 +209,7 @@ def test_bounded_source_coverage_discovers_original_claim_absent_from_v3(tmp_pat
         )
         put_json(
             tmp_path/f"okf-v4/state-b/reviews/{entry['key']}.json",
-            {"id":entry["id"],"action":"keep",
+            {"action":"keep",
              "reason":"Erfüllt die geltenden Anforderungen.","parts":[]},
         )
     apply_quality(
@@ -1164,7 +1164,7 @@ def finished_b(workspace: Path, *, review_mode: str = "keep") -> dict:
             "tags":["Koordination"],
         })
         put_json(workspace/f"okf-v4/state-b/reviews/{item['key']}.json",{
-            "id":item["id"],"action":"keep",
+            "action":"keep",
             "reason":"Die Aussagen sind klar voneinander abgegrenzt.",
             "parts":[],
         })
@@ -1177,7 +1177,7 @@ def finished_b(workspace: Path, *, review_mode: str = "keep") -> dict:
         put_json(workspace/f"okf-v4/state-b/merges/{group['key']}.json",{
             "group_key":group["key"],"action":"skip",
             "reason":"Die Konzeptinhalte sind voneinander verschieden.",
-            "member_ids":[],"title":"","markdown":"","summary":"","tags":[],
+            "member_ids":[],"title":"","type":"","body":"","summary":"","tags":[],
         })
     merge(workspace,groups=groups)
     original_tasks=prepare_initial_verification(workspace)
@@ -1256,7 +1256,7 @@ def test_missing_llm_summary_aborts_b_before_any_index_creation(tmp_path):
     tasks=prepare_repaired(tmp_path)
     item=tasks["concepts"][0]
     put_json(tmp_path/f"okf-v4/state-b/reviews/{item['key']}.json",{
-        "id":item["id"],"action":"keep","reason":"Valid concept.","parts":[],
+        "action":"keep","reason":"Valid concept.","parts":[],
     })
     with pytest.raises(ValueError,match="Required file"):
         apply_quality(tmp_path,phase_a="okf-v4/b-source-repaired",state="okf-v4/state-b",

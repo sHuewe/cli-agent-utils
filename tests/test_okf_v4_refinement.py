@@ -68,7 +68,7 @@ def inputs(root: Path):
             "tags":["Koordination"],
         })
         put_json(root/f"okf-v4/state-b/reviews/{item['key']}.json",{
-            "id":item["id"],"action":"keep",
+            "action":"keep",
             "reason":"Das Konzept ist fachlich korrekt und vollständig.",
             "parts":[],
         })
@@ -88,10 +88,10 @@ def test_review_can_split_without_losing_any_source_item(tmp_path):
     tasks=inputs(tmp_path)
     item=tasks["concepts"][0]
     put_json(tmp_path/f"okf-v4/state-b/reviews/{item['key']}.json",{
-        "id":item["id"],"action":"split",
+        "action":"split",
         "reason":"Zwei eigenständige Aussagen brauchen getrennte Konzepte.",
         "parts":[{
-            "title":title,"markdown":markdown(title),
+            "title":title,"type":"concept","body":markdown(title).split("---\n",2)[2],
             "knowledge_item_ids":[kid],
             "summary":"Die fachlichen Anforderungen sind hier vollständig beschrieben.",
             "tags":["Koordination"],
@@ -121,9 +121,9 @@ def test_review_rejects_split_that_duplicates_source_items(tmp_path):
     tasks=inputs(tmp_path)
     item=tasks["concepts"][0]
     put_json(tmp_path/f"okf-v4/state-b/reviews/{item['key']}.json",{
-        "id":item["id"],"action":"split","reason":"Separate the claims.",
+        "action":"split","reason":"Separate the claims.",
         "parts":[{
-            "title":title,"markdown":markdown(title),
+            "title":title,"type":"concept","body":markdown(title).split("---\n",2)[2],
             "knowledge_item_ids":["example:k001"],
             "summary":"Die Aussage wird präzise und ausführlich dargestellt.",
             "tags":["Koordination"],
@@ -154,7 +154,7 @@ def test_merge_redirects_removed_concept_and_preserves_both_items(tmp_path):
         "reason":"Die Aussagen sind semantisch eng miteinander verknüpft.",
         "member_ids":ids,
         "title":"Zusammenarbeit und Aufgaben",
-        "markdown":markdown("Zusammenarbeit und Aufgaben"),
+        "type":"concept","body":markdown("Zusammenarbeit und Aufgaben").split("---\n",2)[2],
         "summary":"Das zusammengeführte Konzept beschreibt sämtliche Teilaufgaben.",
         "tags":["Koordination"],
     })
@@ -238,3 +238,53 @@ def test_replacement_rejects_duplicate_yaml_fields():
     )
     with pytest.raises(ValueError, match="Duplicate"):
         markdown("Beispiel", body)
+
+
+def test_structured_renderer_escapes_yaml_sensitive_title_and_type():
+    import yaml
+    from refine_b import render_replacement
+    title = 'Title: "quoted" # comment'
+    raw = render_replacement(title, {"type": "true", "body": "# Heading\nA complete source-grounded explanation of the conditions and obligations.\n"})
+    metadata = yaml.safe_load(raw.decode().split("---\n", 2)[1])
+    assert metadata == {"type": "true", "title": title}
+
+
+def test_migration_accepts_exact_checkpoint_key_but_not_unrelated_identity():
+    from migrate_quality_reviews import convert
+    task = {"id":"example:concept", "key":"example--concept--abcdef", "title":"Title", "knowledge_items":[]}
+    old = {"id":task["key"], "action":"keep", "reason":"The original is accurate.", "parts":[]}
+    assert convert(old, task) == {k:v for k,v in old.items() if k != "id"}
+    with pytest.raises(ValueError, match="neither"):
+        convert({**old, "id":"different"}, task)
+
+
+def test_migration_preserves_valid_markdown_and_quarantines_only_invalid(tmp_path):
+    from migrate_quality_reviews import migrate
+    fixture(tmp_path)
+    two_items(tmp_path, same_concept=False)
+    migrate_applied(tmp_path)
+    tasks = inputs(tmp_path)
+    put_json(tmp_path/"okf-v4/state-b/inventory-tasks.json", tasks)
+    first, second = tasks["concepts"]
+    first_path = tmp_path/f"okf-v4/state-b/reviews/{first['key']}.json"
+    second_path = tmp_path/f"okf-v4/state-b/reviews/{second['key']}.json"
+    old = {"id":first["key"], "action":"rewrite", "reason":"Clarifies the existing source claim.",
+           "parts":[{"title":first["title"], "markdown":markdown(first["title"]),
+                     "knowledge_item_ids":[ki["id"] for ki in first["knowledge_items"]],
+                     "summary":"A precise description of the source requirements.",
+                     "tags":["Coordination"]}]}
+    put_json(first_path, old)
+    put_json(second_path, {**old,"id":"unrelated"})
+    first_bytes, second_bytes = first_path.read_bytes(), second_path.read_bytes()
+    dry = migrate(tmp_path)
+    assert (dry["migratable"], dry["invalid"]) == (1,1)
+    assert first_path.read_bytes() == first_bytes and second_path.read_bytes() == second_bytes
+    result = migrate(tmp_path, apply=True)
+    converted = json.loads(first_path.read_text())
+    assert "id" not in converted and converted["parts"][0]["type"] == "concept"
+    assert converted["parts"][0]["body"] == markdown(first["title"]).split("---\n",2)[2]
+    assert not second_path.exists()
+    backup = Path(result["backup"])
+    assert (backup/first_path.name).read_bytes() == first_bytes
+    assert (backup/second_path.name).read_bytes() == second_bytes
+    assert migrate(tmp_path)["unchanged"] == 1

@@ -8,7 +8,8 @@
     "reason",
     "member_ids",
     "title",
-    "markdown",
+    "type",
+    "body",
     "summary",
     "tags"
   ],
@@ -41,10 +42,6 @@
       "type": "string",
       "maxLength": 180
     },
-    "markdown": {
-      "type": "string",
-      "maxLength": 250000
-    },
     "summary": {
       "type": "string",
       "maxLength": 600
@@ -58,6 +55,16 @@
         "minLength": 2,
         "maxLength": 80
       }
+    },
+    "type": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 180
+    },
+    "body": {
+      "type": "string",
+      "minLength": 0,
+      "maxLength": 250000
     }
   }
 }

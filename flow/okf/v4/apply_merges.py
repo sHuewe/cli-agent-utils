@@ -7,7 +7,7 @@ import sys
 
 from migrate_v3 import safe_path
 from phase_b_contract import checked_b
-from refine_b import B_SCHEMA, _semantic, markdown, encode, sha, snapshot
+from refine_b import B_SCHEMA, _semantic, render_replacement, encode, sha, snapshot
 from prepare_merges import prepare as expected_groups
 
 
@@ -31,8 +31,8 @@ def merge(workspace: Path, *, groups: dict, state: str = "okf-v4/state-b",
             raise ValueError("Merge decision has incorrect group identity.")
         action=decision.get("action")
         if action=="skip":
-            if decision.get("member_ids")!=[]:
-                raise ValueError("Skipped merge must have no member IDs.")
+            if decision.get("member_ids")!=[] or decision.get("type")!="" or decision.get("body")!="":
+                raise ValueError("Skipped merge must have no member IDs or replacement content.")
             continue
         if action!="merge":
             raise ValueError("Unknown merge action.")
@@ -46,7 +46,7 @@ def merge(workspace: Path, *, groups: dict, state: str = "okf-v4/state-b",
         title=decision.get("title")
         if not isinstance(title,str) or not title.strip():
             raise ValueError("Merged concept must have a meaningful title.")
-        body=markdown(title,decision.get("markdown"))
+        body=render_replacement(title,decision)
         sem=_semantic({
             "id":ids[0],"summary":decision.get("summary"),"tags":decision.get("tags")
         },ids[0])

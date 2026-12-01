@@ -44,7 +44,7 @@ def propose(root: Path, round_number: int, task: dict, *, text: str = "Korrigier
     )
     put_json(root/f"okf-v4/state-b/repair-{round_number}/proposals/{task['key']}.json", {
         "id":task["id"],"title":title,
-        "markdown":body,
+        "type":"concept","body":body.split("---\n",2)[2],
         "knowledge_item_ids":[x["id"] for x in task["knowledge_items"]],
         "summary":"Das korrigierte Konzept enthält die maßgeblichen fachlichen Anforderungen.",
         "tags":["Koordination"],

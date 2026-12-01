@@ -15,7 +15,7 @@ from typing import Any
 from migrate_v3 import safe_path
 from phase_b_contract import checked_b
 from refine_b import (
-    B_SCHEMA, _semantic, encode, inventory_tasks, markdown, sha, snapshot,
+    B_SCHEMA, _semantic, encode, inventory_tasks, render_replacement, sha, snapshot,
 )
 
 
@@ -161,7 +161,7 @@ def apply(
             raise ValueError(f"Repair cannot rename a concept: {ident}")
         if proposal.get("knowledge_item_ids") != original["knowledge_item_ids"]:
             raise ValueError(f"Repair cannot change source Knowledge-Item assignments: {ident}")
-        result = markdown(original["title"], proposal.get("markdown"))
+        result = render_replacement(original["title"], proposal)
         if sha(result) == original["sha256"]:
             raise ValueError(f"Repair did not change concept content: {ident}")
         semantic = _semantic(proposal, ident)
