@@ -1,8 +1,7 @@
 """Shared benchmark stages. No agent-specific SDK dependencies.
 
 Functions take configuration explicitly; reset_agent is a Jupyter convenience
-that reads the live notebook settings. Existing response keys and judge
-cache semantics are unchanged.
+that reads the live notebook settings. Run checkpoints are independent of DeepEval's global cache.
 """
 from __future__ import annotations
 
@@ -11,12 +10,16 @@ import hashlib
 import importlib
 import importlib.util
 import inspect
+import math
+import shutil
+import statistics
+import uuid
+from importlib.metadata import PackageNotFoundError, version
 import json
 import os
 import re
 import sys
 import tempfile
-from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Protocol
@@ -209,7 +212,8 @@ def normalize_answer(value):
         tools = normalize_tool_calls(value.get("tools_called"))
     else:
         raise TypeError("Agent must return a string or an answer mapping")
-    if not isinstance(answer, str) or not answer.strip():
+    if (not isinstance(answer, str) or not answer.strip()
+            or answer.strip() == "(The model did not produce an answer.)"):
         raise ValueError("Agent returned an empty answer")
     if context is not None:
         if (not isinstance(context, (list, tuple))
@@ -316,259 +320,385 @@ async def close_wrapper(wrapper, *, timeout_seconds):
         print(f"Wrapper cleanup failed: {type(error).__name__}")
 
 
+METRIC_NAMES = (
+    "Answer correctness", "Answer Relevancy", "Faithfulness",
+    "Contextual Recall", "Contextual Precision", "Uncertainty calibration",
+    "Style compliance", "Tool Correctness",
+)
+
+
+def _digest(value):
+    return hashlib.sha256(json.dumps(
+        value, sort_keys=True, ensure_ascii=False, allow_nan=False,
+    ).encode("utf-8")).hexdigest()
+
+
+def _golden_key(golden):
+    return _digest([golden.additional_metadata["golden_id"],
+                    golden.input, golden.expected_output])
+
+
+def _agent_dir(agent_id, output_dir):
+    if not isinstance(agent_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,40}", agent_id):
+        raise ValueError(f"Invalid agent ID: {agent_id!r}")
+    root = Path(output_dir) / "runs"
+    path = root / agent_id
+    if root.is_symlink() or path.is_symlink():
+        raise ValueError("Refusing symlink run cache directory")
+    return path
+
+
+def _run_dir(agent_id, spec, run_id, *, goldens_file, output_dir, cache_epoch):
+    fingerprint = agent_fingerprint(
+        agent_id, spec, goldens_file=goldens_file, cache_epoch=cache_epoch,
+    )
+    return _agent_dir(agent_id, output_dir) / fingerprint / f"run_{run_id:03d}"
+
+
+def _read_record(path):
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlink checkpoint: {path}")
+    if not path.is_file():
+        return None
+    if path.stat().st_size > 16_000_000:
+        return None
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        return record if isinstance(record, dict) else None
+    except (ValueError, OSError):
+        return None
+
+
+def _attempt(record):
+    value = (record or {}).get("attempts", 0)
+    return value + 1 if type(value) is int and value >= 0 else 1
+
+
+def _valid_answer(record):
+    if not record or record.get("status") != "success":
+        return False
+    if not isinstance(record.get("generation_id"), str):
+        return False
+    try:
+        response = record["response"]
+        normalize_answer({
+            "answer": response["actual_output"],
+            "retrieval_context": response.get("retrieval_context"),
+            "tools_called": response.get("tools_called"),
+        })
+        return True
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return False
+
+
 async def ask_agents(
     dataset, agents, *, goldens_file, output_dir, notebook_dir=None,
-    timeout_seconds=600, fresh_responses=False, cache_epoch="",
+    timeout_seconds=600, fresh_responses=False, cache_epoch="", num_runs=1,
+    reuse_legacy_responses=True,
 ):
-    """Generate or reuse normalized responses; return (responses, failures)."""
+    """Return records keyed by agent and (golden_id, run_id).
+
+    Each missing or failed answer is attempted once per call. A completed
+    answer is never regenerated unless explicitly requested.
+    """
     validate_agents(agents)
+    if type(num_runs) is not int or num_runs < 1:
+        raise ValueError("num_runs must be a positive integer")
     output_dir = Path(output_dir)
     notebook_dir = Path(notebook_dir) if notebook_dir is not None else Path(__file__).resolve().parent
-    all_responses = {}
-    all_failures = {}
+    all_responses, all_failures = {}, {}
     for agent_id, spec in agents.items():
         responses, failures = {}, {}
-        wrapper = None
-        try:
-            for golden in dataset.goldens:
-                golden_id = golden.additional_metadata["golden_id"]
-                checkpoint = response_file(agent_id, spec, golden, goldens_file=goldens_file,
-                                           output_dir=output_dir, cache_epoch=cache_epoch)
-                cached = None if fresh_responses else read_cached_response(checkpoint)
-                if cached is not None:
-                    responses[golden_id] = cached
-                    continue
-                try:
-                    if wrapper is None:
-                        wrapper = create_wrapper(spec, notebook_dir=notebook_dir)
-                        started = wrapper.start()
-                        if not inspect.isawaitable(started):
-                            raise TypeError("AgentWrapper.start must be async")
-                        await asyncio.wait_for(started, timeout=timeout_seconds)
-                    response = await invoke_agent(wrapper, golden.input, timeout_seconds=timeout_seconds)
-                    save_response(checkpoint, response)
-                    responses[golden_id] = response
-                except Exception as error:
-                    # A failed request may leave model/tool state unusable.
-                    # Discard the wrapper and create a fresh one for next case.
-                    failures[golden_id] = type(error).__name__
-                    await close_wrapper(wrapper, timeout_seconds=timeout_seconds)
-                    wrapper = None
-        finally:
-            await close_wrapper(wrapper, timeout_seconds=timeout_seconds)
-            all_responses[agent_id] = responses
-            all_failures[agent_id] = failures
-        print(f"{agent_id}: {len(responses)}/{len(dataset.goldens)} answered; "
+        all_responses[agent_id], all_failures[agent_id] = responses, failures
+        for run_id in range(1, num_runs + 1):
+            directory = _run_dir(agent_id, spec, run_id, goldens_file=goldens_file,
+                                 output_dir=output_dir, cache_epoch=cache_epoch)
+            wrapper = None
+            try:
+                for golden in dataset.goldens:
+                    key = (golden.additional_metadata["golden_id"], run_id)
+                    path = directory / "responses" / f"{_golden_key(golden)}.json"
+                    previous = _read_record(path)
+                    if not fresh_responses and _valid_answer(previous):
+                        responses[key] = previous
+                        continue
+                    if (run_id == 1 and reuse_legacy_responses and not fresh_responses
+                            and not path.exists()):
+                        legacy = read_cached_response(response_file(
+                            agent_id, spec, golden, goldens_file=goldens_file,
+                            output_dir=output_dir, cache_epoch=cache_epoch,
+                        ))
+                        if legacy is not None:
+                            record = {"status": "success", "attempts": 1,
+                                      "generation_id": uuid.uuid4().hex,
+                                      "response": legacy, "legacy_import": True}
+                            save_response(path, record)
+                            responses[key] = record
+                            continue
+                    try:
+                        if wrapper is None:
+                            wrapper = create_wrapper(spec, notebook_dir=notebook_dir)
+                            started = wrapper.start()
+                            if not inspect.isawaitable(started):
+                                raise TypeError("AgentWrapper.start must be async")
+                            await asyncio.wait_for(started, timeout=timeout_seconds)
+                        response = await invoke_agent(wrapper, golden.input,
+                                                      timeout_seconds=timeout_seconds)
+                        record = {"status": "success", "attempts": _attempt(previous),
+                                  "generation_id": uuid.uuid4().hex, "response": response}
+                    except Exception as error:
+                        record = {"status": "error", "attempts": _attempt(previous),
+                                  "error": type(error).__name__}
+                        save_response(path, record)
+                        failures[key] = record
+                        print(f"{agent_id} run {run_id} Golden {key[0]}: {record['error']}")
+                        await close_wrapper(wrapper, timeout_seconds=timeout_seconds)
+                        wrapper = None
+                        continue
+                    save_response(path, record)
+                    responses[key] = record
+            finally:
+                await close_wrapper(wrapper, timeout_seconds=timeout_seconds)
+        print(f"{agent_id}: {len(responses)}/{len(dataset.goldens) * num_runs} answered; "
               f"{len(failures)} failed")
-        if failures:
-            print("  Failed Golden IDs:", ", ".join(sorted(failures)))
     return all_responses, all_failures
 
 
-def evaluate_agents(
-    dataset, agents, all_responses, *, judge, output_dir, threshold=0.7,
-    judge_max_concurrent=4, fresh_evaluation=False, tool_compare_arguments=False,
-):
-    """Evaluate responses with the shared DeepEval metrics and cache."""
-    from deepeval import evaluate
+def _metric_factories(golden, response, spec, judge, threshold, tool_compare_arguments):
+    """Yield a fresh metric factory and its actual test case for each applicable metric."""
     from deepeval.metrics import (
         GEval, AnswerRelevancyMetric, FaithfulnessMetric,
         ContextualRecallMetric, ContextualPrecisionMetric, ToolCorrectnessMetric,
     )
     from deepeval.test_case import LLMTestCase, SingleTurnParams, ToolCall, ToolCallParams
-    from deepeval.evaluate import AsyncConfig, CacheConfig, DisplayConfig
 
-    output_dir = Path(output_dir)
-    evaluation_options = {
-        "cache_config": CacheConfig(use_cache=not fresh_evaluation, write_cache=True),
-        "display_config": DisplayConfig(
-            results_folder=str(output_dir / "deepeval"),
-            inspect_after_run=False,
+    base = {"input": golden.input, "expected_output": golden.expected_output,
+            "actual_output": response["actual_output"]}
+    answer = LLMTestCase(**base)
+    options = {"model": judge, "threshold": threshold}
+    yield "Answer correctness", answer, lambda: GEval(
+        name="Answer correctness",
+        criteria=(
+            "Judge factual correctness and completeness against the fixed reference. "
+            "Accept paraphrases, short or detailed answers equally when all "
+            "necessary facts and caveats are preserved. Penalize invented facts."
         ),
-    }
+        evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
+                           SingleTurnParams.EXPECTED_OUTPUT], **options,
+    )
+    yield "Answer Relevancy", answer, lambda: AnswerRelevancyMetric(**options)
+    if spec.get("style_criteria"):
+        yield "Style compliance", answer, lambda: GEval(
+            name="Style compliance",
+            criteria="Score only response style, not factual correctness. Goal: " + spec["style_criteria"],
+            evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT],
+            **options,
+        )
+    if response["retrieval_context"]:
+        retrieval = LLMTestCase(**base, retrieval_context=response["retrieval_context"])
+        yield "Faithfulness", retrieval, lambda: FaithfulnessMetric(**options)
+        yield "Contextual Recall", retrieval, lambda: ContextualRecallMetric(**options)
+        yield "Contextual Precision", retrieval, lambda: ContextualPrecisionMetric(**options)
+        yield "Uncertainty calibration", retrieval, lambda: GEval(
+            name="Uncertainty calibration",
+            criteria=(
+                "Using the actual retrieved passages, assess justified "
+                "confidence or limitations in the answer. Penalize unsupported "
+                "claims and unnecessary refusal when retrieved evidence supports "
+                "an answer. The reference is the factual target, NOT proof that "
+                "the agent retrieved it."
+            ),
+            evaluation_params=[SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
+                               SingleTurnParams.EXPECTED_OUTPUT, SingleTurnParams.RETRIEVAL_CONTEXT],
+            **options,
+        )
+    if response["tools_called"] is not None and golden.expected_tools is not None:
+        tools = LLMTestCase(
+            **base,
+            tools_called=[
+                ToolCall(name=call["name"], **(
+                    {"input_parameters": call["input_parameters"]}
+                    if "input_parameters" in call else {}
+                )) for call in response["tools_called"]
+            ],
+            expected_tools=golden.expected_tools,
+        )
+        yield "Tool Correctness", tools, lambda: ToolCorrectnessMetric(
+            evaluation_params=[ToolCallParams.INPUT_PARAMETERS] if tool_compare_arguments else [],
+            **options,
+        )
 
+
+def _judge_fingerprint(judge_identity, spec, threshold, tool_compare_arguments):
+    try:
+        deepeval_version = version("deepeval")
+    except PackageNotFoundError:
+        deepeval_version = "unknown"
+    return _digest({
+        "judge": judge_identity, "threshold": threshold,
+        "style": spec.get("style_criteria"),
+        "tool_compare_arguments": tool_compare_arguments,
+        "deepeval_version": deepeval_version, "metric_schema_version": 1,
+    })
+
+
+def _valid_metric(record):
+    if not record or record.get("status") != "success":
+        return False
+    score = record.get("score")
+    return type(score) in (float, int) and math.isfinite(score) and 0 <= score <= 1
+
+
+async def evaluate_agents(
+    dataset, agents, all_responses, *, judge, judge_identity, goldens_file,
+    output_dir, threshold=0.7, fresh_evaluation=False,
+    tool_compare_arguments=False, cache_epoch="", judge_timeout_seconds=600,
+):
+    """Independently judge each run/metric; no global DeepEval cache.
+
+    A metric is checkpointed immediately. Errors are retried on the next
+    invocation; successful metrics are not recomputed. Sequential evaluation
+    intentionally avoids shared gather deadlines and concurrent API bursts.
+    """
+    if not math.isfinite(judge_timeout_seconds) or judge_timeout_seconds <= 0:
+        raise ValueError("judge_timeout_seconds must be finite and positive")
     evaluation_results = {}
     for agent_id, spec in agents.items():
-        responses = all_responses[agent_id]
-        answer_cases, retrieval_cases, tool_cases = [], [], []
+        results = evaluation_results[agent_id] = {}
+        judge_key = _judge_fingerprint(judge_identity, spec, threshold, tool_compare_arguments)
         for golden in dataset.goldens:
-            response = responses.get(golden.additional_metadata["golden_id"])
-            if response is None:
-                continue  # failures are counted separately in the summary
-            base = {
-                "input": golden.input,
-                "expected_output": golden.expected_output,
-                "actual_output": response["actual_output"],
-            }
-            answer_cases.append(LLMTestCase(**base))
-            if response["retrieval_context"]:
-                retrieval_cases.append(LLMTestCase(
-                    **base, retrieval_context=response["retrieval_context"],
-                ))
-            # Tool correctness needs a known expected tool set. Never infer one
-            # from the answer or from another team's implementation.
-            if response["tools_called"] is not None and golden.expected_tools is not None:
-                tool_cases.append(LLMTestCase(
-                    **base,
-                    tools_called=[
-                        ToolCall(
-                            name=call["name"],
-                            **({"input_parameters": call["input_parameters"]}
-                               if "input_parameters" in call else {}),
-                        ) for call in response["tools_called"]
-                    ],
-                    expected_tools=golden.expected_tools,
-                ))
-
-        correctness = GEval(
-            name="Answer correctness",
-            criteria=(
-                "Judge factual correctness and completeness against the fixed reference. "
-                "Accept paraphrases, short or detailed answers equally when all "
-                "necessary facts and caveats are preserved. Penalize invented facts."
-            ),
-            evaluation_params=[
-                SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
-                SingleTurnParams.EXPECTED_OUTPUT,
-            ],
-            model=judge, threshold=threshold,
-        )
-        metrics = [
-            correctness,
-            AnswerRelevancyMetric(model=judge, threshold=threshold),
-        ]
-        if spec.get("style_criteria"):
-            metrics.append(GEval(
-                name="Style compliance",
-                criteria=(
-                    "Score only response style, not factual correctness. Goal: "
-                    + spec["style_criteria"]
-                ),
-                evaluation_params=[
-                    SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
-                ],
-                model=judge, threshold=threshold,
-            ))
-
-        answer_results = evaluate(
-            test_cases=answer_cases, metrics=metrics,
-            identifier=f"rag-{agent_id}-answer",
-            async_config=AsyncConfig(max_concurrent=judge_max_concurrent),
-            **evaluation_options,
-        ) if answer_cases else None
-
-        retrieval_results = None
-        if retrieval_cases:
-            uncertainty = GEval(
-                name="Uncertainty calibration",
-                criteria=(
-                    "Using the actual retrieved passages, assess justified "
-                    "confidence or limitations in the answer. Penalize unsupported "
-                    "claims and unnecessary refusal when retrieved evidence supports "
-                    "an answer. The reference is the factual target, NOT proof that "
-                    "the agent retrieved it."
-                ),
-                evaluation_params=[
-                    SingleTurnParams.INPUT, SingleTurnParams.ACTUAL_OUTPUT,
-                    SingleTurnParams.EXPECTED_OUTPUT, SingleTurnParams.RETRIEVAL_CONTEXT,
-                ],
-                model=judge, threshold=threshold,
-            )
-            retrieval_results = evaluate(
-                test_cases=retrieval_cases,
-                metrics=[
-                    FaithfulnessMetric(model=judge, threshold=threshold),
-                    ContextualRecallMetric(model=judge, threshold=threshold),
-                    ContextualPrecisionMetric(model=judge, threshold=threshold),
-                    uncertainty,
-                ],
-                identifier=f"rag-{agent_id}-retrieval",
-                async_config=AsyncConfig(max_concurrent=judge_max_concurrent),
-                **evaluation_options,
-            )
-        tool_results = None
-        if tool_cases:
-            tool_results = evaluate(
-                test_cases=tool_cases,
-                metrics=[
-                    ToolCorrectnessMetric(
-                        model=judge, threshold=threshold,
-                        evaluation_params=(
-                            [ToolCallParams.INPUT_PARAMETERS]
-                            if tool_compare_arguments else []
-                        ),
-                    ),
-                ],
-                identifier=f"rag-{agent_id}-tools",
-                async_config=AsyncConfig(max_concurrent=judge_max_concurrent),
-                **evaluation_options,
-            )
-        evaluation_results[agent_id] = {
-            "answer": answer_results,
-            "retrieval": retrieval_results,
-            "tools": tool_results,
-            "successful_cases": len(answer_cases),
-            "retrieval_cases": len(retrieval_cases),
-            "tool_cases": len(tool_cases),
-        }
+            golden_id = golden.additional_metadata["golden_id"]
+            for key, answer_record in all_responses[agent_id].items():
+                if key[0] != golden_id or not _valid_answer(answer_record):
+                    continue
+                run_id = key[1]
+                directory = _run_dir(agent_id, spec, run_id, goldens_file=goldens_file,
+                                     output_dir=output_dir, cache_epoch=cache_epoch)
+                response = answer_record["response"]
+                # Tool expectations are not part of legacy response keys.
+                expected_tools = None if golden.expected_tools is None else [
+                    tool.model_dump(mode="json") for tool in golden.expected_tools
+                ]
+                generation_key = _digest([answer_record["generation_id"], response, expected_tools])
+                metric_dir = (directory / "evaluations" / judge_key /
+                              _golden_key(golden) / generation_key)
+                metrics = results[key] = {}
+                for name, case, factory in _metric_factories(
+                    golden, response, spec, judge, threshold, tool_compare_arguments,
+                ):
+                    path = metric_dir / (name.lower().replace(" ", "_") + ".json")
+                    previous = _read_record(path)
+                    if not fresh_evaluation and _valid_metric(previous):
+                        metrics[name] = previous
+                        continue
+                    try:
+                        metric = factory()
+                        score = await asyncio.wait_for(
+                            metric.a_measure(case), timeout=judge_timeout_seconds,
+                        )
+                        if getattr(metric, "error", None) or score is None:
+                            raise ValueError("Judge did not return a valid score")
+                        score = float(score)
+                        if not math.isfinite(score) or not 0 <= score <= 1:
+                            raise ValueError("Judge score out of range")
+                        record = {"status": "success", "score": score,
+                                  "attempts": _attempt(previous),
+                                  "reason": getattr(metric, "reason", None)}
+                    except Exception as error:
+                        record = {"status": "error", "attempts": _attempt(previous),
+                                  "error": type(error).__name__}
+                        print(f"{agent_id} run {run_id} Golden {golden_id} {name}: {record['error']}")
+                    save_response(path, record)
+                    metrics[name] = record
+        print(f"{agent_id}: {sum(_valid_metric(m) for case in results.values() for m in case.values())} "
+              "successful metric evaluations")
     return evaluation_results
 
 
-def summarize_results(dataset, all_responses, all_failures, evaluation_results):
-    """Return a DataFrame with the existing comparison metrics and counts."""
+def summarize_runs(dataset, all_responses, all_failures, evaluation_results, *, num_runs):
+    """One row per requested agent/Golden/run, including missing results."""
     import pandas as pd
 
-    summary_rows = []
-    for agent_id, results in evaluation_results.items():
-        scores = defaultdict(list)
-        judge_errors = defaultdict(int)
-        for section in ("answer", "retrieval", "tools"):
-            run = results[section]
-            for testcase in (getattr(run, "test_results", []) if run else []):
-                for metric in testcase.metrics_data or []:
-                    name = metric.name.removesuffix(" [GEval]")
-                    if metric.error or metric.score is None:
-                        judge_errors[name] += 1
-                    else:
-                        scores[name].append(float(metric.score))
-        row = {
-            "agent": agent_id,
-            "goldens": len(dataset.goldens),
-            "answered": results["successful_cases"],
-            "agent_failures": len(all_failures[agent_id]),
-            "retrieval_cases": results["retrieval_cases"],
-            "tool_correctness_cases": results["tool_cases"],
-            "tool_telemetry_cases": sum(
-                response["tools_called"] is not None
-                for response in all_responses[agent_id].values()
-            ),
-            "total_tool_calls": sum(
-                len(response["tools_called"] or [])
-                for response in all_responses[agent_id].values()
-            ),
-            "tool_error_calls": sum(
-                call.get("status") in {"error", "failed", "interrupted"}
-                for response in all_responses[agent_id].values()
-                for call in (response["tools_called"] or [])
-            ),
-            "tool_calls_with_arguments": sum(
-                "input_parameters" in call
-                for response in all_responses[agent_id].values()
-                for call in (response["tools_called"] or [])
-            ),
-        }
-        for name in (
-            "Answer correctness", "Answer Relevancy",
-            "Faithfulness", "Contextual Recall", "Contextual Precision",
-            "Uncertainty calibration", "Style compliance",
-            "Tool Correctness",
-        ):
-            values = scores.get(name, [])
-            row[name] = round(sum(values) / len(values), 3) if values else None
+    rows = []
+    for agent_id, responses in all_responses.items():
+        for golden in dataset.goldens:
+            golden_id = golden.additional_metadata["golden_id"]
+            for run_id in range(1, num_runs + 1):
+                key = (golden_id, run_id)
+                record = responses.get(key)
+                failure = all_failures.get(agent_id, {}).get(key)
+                answered = _valid_answer(record)
+                response = record["response"] if answered else {}
+                tools = response.get("tools_called")
+                metrics = evaluation_results.get(agent_id, {}).get(key, {})
+                row = {
+                    "agent": agent_id, "golden_id": golden_id, "run_id": run_id,
+                    "answered": int(answered), "agent_failures": int(failure is not None),
+                    "answer_attempts": (record if answered else failure or {}).get("attempts", 0),
+                    "agent_error": (failure or {}).get("error"),
+                    "tool_telemetry_cases": int(tools is not None),
+                    "total_tool_calls": len(tools or []),
+                    "tool_error_calls": sum(t.get("status") in {"error", "failed", "interrupted"} for t in tools or []),
+                    "tool_calls_with_arguments": sum("input_parameters" in t for t in tools or []),
+                }
+                for name in METRIC_NAMES:
+                    metric = metrics.get(name)
+                    row[name] = metric["score"] if _valid_metric(metric) else None
+                    row[name + " status"] = (
+                        metric["status"] if metric else
+                        "not_applicable" if answered and key in evaluation_results.get(agent_id, {})
+                        else "pending" if answered else "no_response"
+                    )
+                    row[name + " attempts"] = (metric or {}).get("attempts", 0)
+                rows.append(row)
+    return pd.DataFrame(rows)
+
+
+_COUNT_COLUMNS = (
+    "answered", "agent_failures", "answer_attempts", "tool_telemetry_cases",
+    "total_tool_calls", "tool_error_calls", "tool_calls_with_arguments",
+)
+
+
+def summarize_goldens(run_df, *, threshold=0.7):
+    """One row per agent/Golden; scores exclude missing and failed evaluations."""
+    import pandas as pd
+
+    rows = []
+    for (agent_id, golden_id), group in run_df.groupby(["agent", "golden_id"], sort=False):
+        row = {"agent": agent_id, "golden_id": golden_id, "runs": len(group)}
+        row.update({name: int(group[name].sum()) for name in _COUNT_COLUMNS})
+        for name in METRIC_NAMES:
+            values = [float(v) for v in group[name].dropna()]
+            row[name] = statistics.mean(values) if values else None
+            row[name + " std"] = statistics.stdev(values) if len(values) > 1 else None
+            row[name + " median"] = statistics.median(values) if values else None
+            row[name + " min"] = min(values) if values else None
+            row[name + " max"] = max(values) if values else None
+            row[name + " pass_rate"] = sum(v >= threshold for v in values) / len(values) if values else None
             row[name + " judged"] = len(values)
-            row[name + " judge_errors"] = judge_errors[name]
-        summary_rows.append(row)
-    return pd.DataFrame(summary_rows)
+            row[name + " judge_errors"] = int((group[name + " status"] == "error").sum())
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def summarize_agents(golden_df):
+    """Equal-weight mean across Goldens; std is the mean within-Golden sample std."""
+    import pandas as pd
+
+    rows = []
+    for agent_id, group in golden_df.groupby("agent", sort=False):
+        row = {"agent": agent_id, "goldens": len(group),
+               "runs": int(group["runs"].sum())}
+        row.update({name: int(group[name].sum()) for name in _COUNT_COLUMNS})
+        for name in METRIC_NAMES:
+            for suffix in ("", " std", " pass_rate"):
+                values = group[name + suffix].dropna()
+                row[name + suffix] = float(values.mean()) if len(values) else None
+            for suffix in (" judged", " judge_errors"):
+                row[name + suffix] = int(group[name + suffix].sum())
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
 _SIGNATURE_FIELDS = (
@@ -677,10 +807,9 @@ def _reset_agent(agent_id, namespace, *, dataset_factory, manager, serialize):
 
 
 def reset_agent(agent_id: str) -> None:
-    """Reset the named agent's current checkpoints and matching judge cache.
+    """Remove all new run caches for an agent and identifiable legacy caches.
 
-    Read the live Jupyter user namespace, so no notebook settings need to
-    be duplicated in this module. Historical reports are not deleted.
+    Call from the configured notebook only, with no active benchmark runs.
     """
     from IPython import get_ipython
 
@@ -688,25 +817,36 @@ def reset_agent(agent_id: str) -> None:
     if shell is None:
         raise RuntimeError("reset_agent must be called from the benchmark notebook.")
     namespace: dict[str, Any] = shell.user_ns
-    required = (
-        "AGENTS", "GOLDENS_FILE", "OUTPUT_DIR",
-    )
+    required = ("AGENTS", "GOLDENS_FILE", "OUTPUT_DIR")
     missing = [name for name in required if name not in namespace]
     if missing:
-        raise RuntimeError(
-            "Execute the benchmark configuration cell first. "
-            f"Missing: {', '.join(missing)}"
-        )
-    if agent_id not in namespace["AGENTS"]:
-        raise KeyError(f"Unknown agent: {agent_id!r}")
+        raise RuntimeError(f"Execute configuration first; missing: {', '.join(missing)}")
+    spec = namespace["AGENTS"][agent_id]
+    output_dir = Path(namespace["OUTPUT_DIR"])
+    directory = _agent_dir(agent_id, output_dir)
 
+    # Legacy run-1 import must not resurrect answers after a reset.
     from deepeval.dataset import EvaluationDataset
-    from deepeval.test_run.cache import global_test_run_cache_manager
-    from deepeval.utils import serialize
 
-    _reset_agent(
-        agent_id, namespace,
-        dataset_factory=EvaluationDataset,
-        manager=global_test_run_cache_manager,
-        serialize=serialize,
-    )
+    dataset = create_dataset(namespace["GOLDENS_FILE"])
+    legacy_paths = [
+        response_file(agent_id, spec, golden, goldens_file=namespace["GOLDENS_FILE"],
+                      output_dir=output_dir, cache_epoch=namespace.get("CACHE_EPOCH", ""))
+        for golden in dataset.goldens
+    ]
+    if any(path.exists() or path.is_symlink() for path in legacy_paths):
+        from deepeval.test_run.cache import global_test_run_cache_manager
+        from deepeval.utils import serialize
+
+        _reset_agent(agent_id, namespace, dataset_factory=EvaluationDataset,
+                     manager=global_test_run_cache_manager, serialize=serialize)
+
+    if directory.exists():
+        shutil.rmtree(directory)
+    for name in ("all_responses", "all_failures", "evaluation_results"):
+        value = namespace.get(name)
+        if isinstance(value, dict):
+            value.pop(agent_id, None)
+    for name in ("run_df", "golden_df", "agent_df", "summary_df"):
+        namespace.pop(name, None)
+    print(f"{agent_id}: all run checkpoints removed.")
