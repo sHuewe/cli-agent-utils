@@ -1540,7 +1540,7 @@ def test_quality_refuses_destination_overlapping_protected_inputs(tmp_path, dest
             "tags":["Koordination"],
         })
         put_json(tmp_path/f"okf-v4/state-b/reviews/{item['key']}.json",{
-            "id":item["id"], "action":"keep",
+            "action":"keep",
             "reason":"Die ursprünglichen Aussagen sind vollständig.",
             "parts":[],
         })
