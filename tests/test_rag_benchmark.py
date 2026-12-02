@@ -718,3 +718,101 @@ def test_metric_checkpoints_resume_independently(tmp_path, monkeypatch):
     answers["team"][("q", 1)]["generation_id"] = "regenerated"
     asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options))
     assert calls == [("Answer correctness", "q"), ("Answer Relevancy", "q")]
+
+
+def test_create_judge_custom_api_key_environment(monkeypatch):
+    deepeval = types.ModuleType("deepeval")
+    models = types.ModuleType("deepeval.models")
+    models.OpenAIModel = lambda **kwargs: kwargs
+    models.OpenRouterModel = lambda **kwargs: kwargs
+    models.OllamaModel = lambda **kwargs: kwargs
+    monkeypatch.setitem(sys.modules, "deepeval", deepeval)
+    monkeypatch.setitem(sys.modules, "deepeval.models", models)
+    monkeypatch.setenv("CUSTOM_JUDGE_KEY", "test-key")
+    monkeypatch.setenv("OPENAI_API_KEY", "default-openai")
+    monkeypatch.setenv("OPENROUTER_API_KEY", "default-openrouter")
+
+    assert benchmark.create_judge("openai", "model", "https://example.test/v1",
+                                  "CUSTOM_JUDGE_KEY") == {
+        "model": "model", "base_url": "https://example.test/v1", "api_key": "test-key",
+    }
+    assert benchmark.create_judge("openai", "model")["api_key"] == "default-openai"
+    assert benchmark.create_judge("openrouter", "model")["api_key"] == "default-openrouter"
+    assert benchmark.create_judge("openrouter", "model", None, "CUSTOM_JUDGE_KEY")["api_key"] == "test-key"
+    assert benchmark.create_judge("ollama", "model") == {"model": "model"}
+    assert benchmark.create_judge("ollama", "model", None, "CUSTOM_JUDGE_KEY")["headers"] == {
+        "Authorization": "Bearer test-key",
+    }
+    monkeypatch.delenv("CUSTOM_JUDGE_KEY")
+    with pytest.raises(ValueError, match="CUSTOM_JUDGE_KEY"):
+        benchmark.create_judge("openai", "model", None, "CUSTOM_JUDGE_KEY")
+    monkeypatch.setenv("CUSTOM_JUDGE_KEY", "  ")
+    with pytest.raises(ValueError, match="CUSTOM_JUDGE_KEY"):
+        benchmark.create_judge("openai", "model", None, "CUSTOM_JUDGE_KEY")
+
+
+def test_windows_extended_cache_paths():
+    extend = benchmark._extended_windows_path
+    assert extend(r"C:\dev\evaluation") == r"\\?\C:\dev\evaluation"
+    assert extend(r"\\server\share\evaluation") == r"\\?\UNC\server\share\evaluation"
+    assert extend(r"\\?\C:\dev\evaluation") == r"\\?\C:\dev\evaluation"
+    assert extend(r"\\?\UNC\server\share\evaluation") == r"\\?\UNC\server\share\evaluation"
+
+
+def test_compact_metric_paths_keep_full_identity():
+    from pathlib import PureWindowsPath
+
+    directory = PureWindowsPath(r"C:\dev\evaluation") / "runs" / "cli-agent" / ("a" * 64) / "run_001"
+    args = ("b" * 64, "c" * 64, "d" * 64, "Answer correctness")
+    compact, legacy = benchmark._metric_paths(directory, *args)
+    assert len(str(compact)) < 240
+    assert len(str(legacy)) > 260
+    assert len(compact.stem) == 64
+    for i, replacement in enumerate(("e" * 64, "f" * 64, "0" * 64, "Faithfulness")):
+        changed = list(args)
+        changed[i] = replacement
+        assert benchmark._metric_paths(directory, *changed)[0] != compact
+
+
+def test_legacy_metric_checkpoint_reused_in_compact_layout(tmp_path, monkeypatch):
+    dataset = fake_dataset("q")
+    spec = {"entrypoint": "team:Wrapper", "revision": "1"}
+    agents = {"team": spec}
+    response = benchmark.normalize_answer("answer")
+    answer_record = {"status": "success", "generation_id": "first", "response": response}
+    answers = {"team": {("q", 1): answer_record}}
+    judge_identity = {"model": "judge"}
+    goldens_file = tmp_path / "goldens.json"
+    run = benchmark._run_dir("team", spec, 1, goldens_file=goldens_file,
+                             output_dir=tmp_path, cache_epoch="")
+    judge_key = benchmark._judge_fingerprint(judge_identity, spec, 0.7, False)
+    generation_key = benchmark._digest(["first", response, None])
+    compact, legacy = benchmark._metric_paths(
+        run, judge_key, benchmark._golden_key(dataset.goldens[0]),
+        generation_key, "Answer correctness",
+    )
+    record = {"status": "success", "score": 0.75, "attempts": 1}
+    benchmark.save_response(legacy, record)
+    calls = []
+
+    class Metric:
+        async def a_measure(self, case):
+            calls.append(case)
+            return 0.9
+
+    monkeypatch.setattr(benchmark, "_metric_factories", lambda *args: [
+        ("Answer correctness", "q", Metric),
+    ])
+    options = dict(judge=None, judge_identity=judge_identity,
+                   goldens_file=goldens_file, output_dir=tmp_path)
+    result = asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options))
+    assert result["team"][("q", 1)]["Answer correctness"] == record
+    assert benchmark._read_record(compact) == record
+    assert calls == []
+    asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options,
+                                          fresh_evaluation=True))
+    assert calls == ["q"]
+    assert benchmark._read_record(compact)["score"] == 0.9
+    calls.clear()
+    asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options))
+    assert calls == []
