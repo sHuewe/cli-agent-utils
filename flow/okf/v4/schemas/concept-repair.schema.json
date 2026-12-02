@@ -5,7 +5,8 @@
   "required": [
     "id",
     "title",
-    "markdown",
+    "type",
+    "body",
     "knowledge_item_ids",
     "summary",
     "tags"
@@ -19,11 +20,6 @@
       "type": "string",
       "minLength": 3,
       "maxLength": 180
-    },
-    "markdown": {
-      "type": "string",
-      "minLength": 70,
-      "maxLength": 250000
     },
     "knowledge_item_ids": {
       "type": "array",
@@ -49,6 +45,16 @@
         "minLength": 2,
         "maxLength": 80
       }
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 180
+    },
+    "body": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 250000
     }
   }
 }

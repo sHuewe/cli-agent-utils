@@ -218,6 +218,83 @@ def markdown(title: str, body: str) -> bytes:
     return body.encode("utf-8")
 
 
+def render_replacement(title: str, part: dict) -> bytes:
+    """Render JSON fields as YAML; do not parse LLM-generated YAML."""
+    concept_type, body = part.get("type"), part.get("body")
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("Replacement title must be a nonempty string.")
+    if not isinstance(concept_type, str) or not concept_type.strip() or len(concept_type) > 180:
+        raise ValueError("Replacement type must be a nonempty bounded string.")
+    if not isinstance(body, str) or not body.strip() or len(body) > 250_000:
+        raise ValueError("Replacement body must be substantive bounded Markdown.")
+    if body.lstrip().startswith(("---\n", "---\r\n")):
+        raise ValueError("Replacement body must not contain a leading YAML header.")
+    # JSON double-quoted strings are valid YAML scalars and avoid ambiguous
+    # plain scalars (colons, comments, boolean/date-like titles, etc.).
+    header = (
+        "type: " + json.dumps(concept_type, ensure_ascii=False) + "\n"
+        "title: " + json.dumps(title, ensure_ascii=False) + "\n"
+    )
+    # Optional legacy metadata is preserved by checkpoint migration.
+    extra = part.get("metadata", {})
+    if not isinstance(extra, dict) or {"type", "title"} & extra.keys():
+        raise ValueError("Replacement metadata cannot override type or title.")
+    try:
+        normalized = json.loads(json.dumps(extra, ensure_ascii=False, allow_nan=False))
+        if normalized != extra:
+            raise ValueError("Replacement metadata must be JSON-compatible.")
+        if normalized:
+            header += yaml.safe_dump(normalized, allow_unicode=True, sort_keys=True,
+                                     default_flow_style=False, width=1000000)
+    except (TypeError, ValueError, yaml.YAMLError) as exc:
+        raise ValueError("Invalid replacement metadata.") from exc
+    return markdown(title, "---\n" + header + "---\n" + body)
+
+
+def quality_parts(review: object, item: dict) -> tuple[str, list]:
+    """Validate a task-bound review and prepare its deterministic replacements."""
+    if not isinstance(review, dict) or set(review) != {"action", "reason", "parts"}:
+        raise ValueError(f"Invalid quality review fields: {item['id']}")
+    action, parts = review.get("action"), review.get("parts")
+    if action not in ("keep", "rewrite", "split") or not isinstance(parts, list):
+        raise ValueError(f"Invalid quality action: {item['id']}")
+    reason = review["reason"]
+    if not isinstance(reason, str) or not 12 <= len(reason) <= 1200:
+        raise ValueError("Invalid quality review reason.")
+    if action == "keep":
+        if parts:
+            raise ValueError("Keep review must not provide replacement parts.")
+        return action, []
+    if (action == "rewrite" and len(parts) != 1) or (action == "split" and not 2 <= len(parts) <= 8):
+        raise ValueError("Rewrite must have one part; split requires 2–8 parts.")
+    required = {"title", "type", "body", "knowledge_item_ids", "summary", "tags"}
+    covered = []
+    for part in parts:
+        if not isinstance(part, dict) or not required <= part.keys() or part.keys() - required - {"metadata"}:
+            raise ValueError("Invalid quality replacement fields.")
+        ids = part["knowledge_item_ids"]
+        if not isinstance(ids, list) or not ids or any(not isinstance(i, str) or len(i) < 3 for i in ids):
+            raise ValueError("Invalid quality Knowledge Item IDs.")
+        covered.extend(ids)
+    expected = {ki["id"] for ki in item["knowledge_items"]}
+    if len(covered) != len(set(covered)) or set(covered) != expected:
+        raise ValueError("Quality review lost or duplicated source Knowledge Items.")
+    prepared = []
+    for n, part in enumerate(parts):
+        title = part["title"]
+        if not isinstance(title, str) or not 3 <= len(title) <= 180 or not title.strip():
+            raise ValueError("Missing or invalid quality part title.")
+        if n == 0 and title != item["title"]:
+            raise ValueError("Primary concept must retain its title and descriptive path.")
+        if n:
+            slugify(title)
+        tags = part["tags"]
+        if not isinstance(tags, list) or any(not isinstance(t, str) for t in tags) or len(tags) != len(set(tags)):
+            raise ValueError("Invalid or duplicate quality tags.")
+        prepared.append((part, render_replacement(title, part), _semantic(part, item["id"])))
+    return action, prepared
+
+
 def _unit(original: dict, ident: str, title: str, body: bytes, item_ids: list[str], semantic: dict) -> dict:
     all_items = {x["id"]: x for x in original["knowledge_items"]}
     if not item_ids or any(i not in all_items for i in item_ids) or len(item_ids) != len(set(item_ids)):
@@ -264,33 +341,15 @@ def apply_quality(
         review = json.loads(safe_path(
             workspace, f"{state}/reviews/{item['key']}.json"
         ).read_text(encoding="utf-8"))
-        if not isinstance(review, dict) or review.get("id") != item["id"]:
-            raise ValueError(f"Missing/mismatched quality review: {item['id']}")
-        action, parts = review.get("action"), review.get("parts")
-        if action not in ("keep", "rewrite", "split") or not isinstance(parts, list):
-            raise ValueError(f"Invalid quality action: {item['id']}")
+        action, prepared = quality_parts(review, item)
         if action == "keep":
-            if parts:
-                raise ValueError("Keep review must not provide replacement parts.")
             body = (base / original["path"]).read_bytes()
             records = [(original["id"], original["title"], original["path"],
                         body, list(original["knowledge_item_ids"]), initial)]
         else:
-            if (action == "rewrite" and len(parts) != 1) or (action == "split" and not 2 <= len(parts) <= 8):
-                raise ValueError("Rewrite must have one part; split requires 2–8 parts.")
-            covered = [i for part in parts for i in part.get("knowledge_item_ids", [])] if all(isinstance(p, dict) for p in parts) else []
-            if (len(covered) != len(set(covered))
-                    or set(covered) != set(original["knowledge_item_ids"])):
-                raise ValueError("Quality review lost or duplicated source Knowledge Items.")
             records = []
-            for n, part in enumerate(parts):
-                title = part.get("title")
-                if not isinstance(title, str) or not title.strip():
-                    raise ValueError("Missing quality part title.")
-                if n == 0 and title != original["title"]:
-                    raise ValueError("Primary concept must retain its title and descriptive path.")
-                body = markdown(title, part.get("markdown"))
-                sem = _semantic(part, original["id"])
+            for n, (part, body, sem) in enumerate(prepared):
+                title = part["title"]
                 ident = original["id"] if n == 0 else f"{original['id']}--p{n+1:02d}"
                 # Preserve the original ID/path on the first child so existing
                 # references survive split and rewrite. New children get slugs.

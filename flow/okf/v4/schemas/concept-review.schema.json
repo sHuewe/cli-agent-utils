@@ -2,17 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "type": "object",
   "required": [
-    "id",
     "action",
     "reason",
     "parts"
   ],
   "additionalProperties": false,
   "properties": {
-    "id": {
-      "type": "string",
-      "minLength": 3
-    },
     "action": {
       "enum": [
         "keep",
@@ -33,7 +28,8 @@
         "additionalProperties": false,
         "required": [
           "title",
-          "markdown",
+          "type",
+          "body",
           "knowledge_item_ids",
           "summary",
           "tags"
@@ -43,11 +39,6 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 180
-          },
-          "markdown": {
-            "type": "string",
-            "minLength": 70,
-            "maxLength": 250000
           },
           "knowledge_item_ids": {
             "type": "array",
@@ -73,6 +64,28 @@
               "minLength": 2,
               "maxLength": 80
             }
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 180
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250000
+          },
+          "metadata": {
+            "type": "object",
+            "propertyNames": {
+              "not": {
+                "enum": [
+                  "type",
+                  "title"
+                ]
+              }
+            },
+            "description": "Optional preserved legacy frontmatter fields; omit for newly generated reviews."
           }
         }
       }
