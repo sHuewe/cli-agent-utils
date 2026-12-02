@@ -6,9 +6,13 @@ import asyncio
 import json
 import sys
 import types
+from functools import partial
+from types import SimpleNamespace
 from pathlib import Path
 
 import pytest
+
+from flow.rag.generate_goldens import utils as benchmark
 
 BASE = Path(__file__).resolve().parents[1] / "flow/rag/generate_goldens"
 
@@ -27,31 +31,38 @@ def notebook_text():
 
 
 def wrapper_namespace():
-    """Run only notebook configuration + wrapper definitions, not the judge."""
-    env = {}
-    exec(compile(notebook_code()[0], "<benchmark-config>", "exec"), env)
-    cell = next(
-        text for text in notebook_code()
-        if "class AgentWrapper(Protocol):" in text
+    """Expose the actual imported helpers with explicit test configuration."""
+    env = {"NOTEBOOK_DIR": BASE}
+    env["create_wrapper"] = lambda spec: benchmark.create_wrapper(
+        spec, notebook_dir=env["NOTEBOOK_DIR"],
     )
-    exec(compile(cell, "<benchmark-wrappers>", "exec"), env)
+    env["invoke_agent"] = partial(benchmark.invoke_agent, timeout_seconds=600)
+    env["normalize_answer"] = benchmark.normalize_answer
     return env
+
+
+def implementation_text():
+    return (BASE / "utils.py").read_text(encoding="utf-8")
 
 
 def test_notebook_syntax_and_unmodified_golden_reference():
     code = notebook_text()
+    implementation = implementation_text()
     for cell in notebook_code():
         compile(cell, "<notebook>", "exec", flags=ast.PyCF_ALLOW_TOP_LEVEL_AWAIT)
-    assert 'dataset.add_goldens_from_json_file(str(GOLDENS_FILE))' in code
-    assert '"expected_output": golden.expected_output' in code
-    assert "await invoke_agent(wrapper, golden.input)" in code
-    assert "dataset.evals_iterator(" not in code
-    assert "DeepEvalTarget" not in code
-    assert "sys.path" not in code
-    assert "from scripts" not in code
-    assert "from deepeval import evaluate" in code
-    assert "answer_results = evaluate(" in code
-    assert "retrieval_results = evaluate(" in code
+    compile(implementation, "<utils>", "exec")
+    assert "create_dataset(GOLDENS_FILE, MAX_CASES" in code
+    assert "await ask_agents(" in code
+    assert "await evaluate_agents(" in code
+    assert "summarize_goldens(" in code
+    assert "summarize_agents(" in code
+    assert 'dataset.add_goldens_from_json_file(str(goldens_file))' in implementation
+    assert '"expected_output": golden.expected_output' in implementation
+    assert "await invoke_agent(wrapper, golden.input," in implementation
+    assert "dataset.evals_iterator(" not in code + implementation
+    assert "DeepEvalTarget" not in code + implementation
+    assert "from scripts" not in code + implementation
+    assert "metric.a_measure(case)" in implementation
 
 
 def test_exported_native_deepeval_goldens():
@@ -65,26 +76,23 @@ def test_exported_native_deepeval_goldens():
 
 
 def test_wrapper_protocol_and_factory_has_no_deepeval_dependency():
-    code = notebook_text()
+    import inspect
+
+    code = implementation_text()
+    factory = inspect.getsource(benchmark.create_wrapper)
     assert "class AgentWrapper(Protocol):" in code
     assert "async def start(self) -> None:" in code
     assert "async def answer(self, question: str)" in code
     assert "async def close(self) -> None:" in code
-    assert "def create_wrapper(spec) -> AgentWrapper:" in code
-    assert "inspect.isclass(wrapper_class)" in code
-    assert 'wrapper = wrapper_class(**spec.get("kwargs", {}))' in code
-    # Notebook must be fully generic; SDK integration lives in sibling file.
-    assert "from cli_agent" not in code
-    assert "CliAgentWrapper" not in next(
-        cell for cell in notebook_code() if "def create_wrapper(spec)" in cell
-    )
-    assert 'if entrypoint == "builtin:cli-agent":' not in code
-    assert "wrapper_class = getattr(module, class_name)" in code
-    assert "importlib.util.spec_from_file_location(sibling_name, sibling)" in code
-    # Lifecycle method implementations live in imported modules, not here.
-    assert "async def start(self) -> None:" in code
-    assert "async def close(self) -> None:" in code
-    assert 'target.ask(' not in code
+    assert "inspect.isclass(wrapper_class)" in factory
+    assert 'wrapper = wrapper_class(**spec.get("kwargs", {}))' in factory
+    assert "from cli_agent" not in code + notebook_text()
+    assert "CliAgentWrapper" not in factory
+    assert 'if entrypoint == "builtin:cli-agent":' not in factory
+    assert "wrapper_class = getattr(module, class_name)" in factory
+    assert "importlib.util.spec_from_file_location(sibling_name, sibling)" in factory
+    assert "deepeval" not in factory
+    assert "target.ask(" not in code
 
 
 def test_team_wrapper_lifecycle_and_question_only(monkeypatch):
@@ -177,38 +185,85 @@ def test_wrapper_validation_and_missing_methods(monkeypatch):
         env["create_wrapper"]({"entrypoint": "fake_wrapper:MissingClose"})
 
 
-def test_execution_loop_starts_once_closes_and_restarts_on_error():
-    code = notebook_text()
-    assert "wrapper = create_wrapper(spec)" in code
-    assert "if wrapper is None:" in code
-    assert "await asyncio.wait_for(started, timeout=TIMEOUT_SECONDS)" in code
-    assert "response = await invoke_agent(wrapper, golden.input)" in code
-    assert "await close_wrapper(wrapper)" in code
-    assert "wrapper = None" in code
-    assert "finally:" in code
-    assert "all_failures[agent_id] = failures" in code
-    assert "if cached is not None:" in code
-    assert '"agent_failures": len(all_failures[agent_id])' in code
+def test_execution_loop_starts_once_closes_and_restarts_on_error(tmp_path, monkeypatch):
+    calls = []
+    failed_once = False
+
+    class Wrapper:
+        async def start(self):
+            calls.append("start")
+
+        async def answer(self, question):
+            nonlocal failed_once
+            calls.append(question)
+            if question == "q2" and not failed_once:
+                failed_once = True
+                raise TimeoutError()
+            return "answer " + question
+
+        async def close(self):
+            calls.append("close")
+
+    monkeypatch.setattr(benchmark, "create_wrapper", lambda *a, **k: Wrapper())
+    dataset = fake_dataset("q1", "q2", "q3")
+    agents = {"team": {"entrypoint": "team:Wrapper", "revision": "1"}}
+    options = dict(goldens_file=tmp_path / "goldens.json", output_dir=tmp_path,
+                   num_runs=2, reuse_legacy_responses=False)
+    responses, failures = asyncio.run(benchmark.ask_agents(dataset, agents, **options))
+    assert len(responses["team"]) == 5
+    assert failures["team"][("q2", 1)] == {
+        "status": "error", "attempts": 1, "error": "TimeoutError",
+    }
+    assert calls == ["start", "q1", "q2", "close", "start", "q3", "close",
+                     "start", "q1", "q2", "q3", "close"]
+    calls.clear()
+    recovered, failures = asyncio.run(benchmark.ask_agents(dataset, agents, **options))
+    assert calls == ["start", "q2", "close"]
+    assert not failures["team"]
+    assert recovered["team"][("q2", 1)]["attempts"] == 2
+    for key, record in responses["team"].items():
+        assert recovered["team"][key] == record
+    calls.clear()
+    expanded, failures = asyncio.run(benchmark.ask_agents(
+        dataset, agents, **{**options, "num_runs": 3},
+    ))
+    assert calls == ["start", "q1", "q2", "q3", "close"]
+    assert len(expanded["team"]) == 9
+    assert not failures["team"]
 
 
-def test_caching_keys_and_private_checkpoint():
-    code = notebook_text()
+def fake_dataset(*questions):
+    return SimpleNamespace(goldens=[
+        SimpleNamespace(input=q, expected_output="reference " + q,
+                        additional_metadata={"golden_id": q}, expected_tools=None)
+        for q in questions
+    ])
+
+
+def test_caching_keys_and_private_checkpoint(tmp_path):
+    import os
+    import stat
+
+    code = implementation_text()
     assert '"kwargs": spec.get("kwargs", {})' in code
     assert 'spec["revision"]' in code
-    assert '"epoch": CACHE_EPOCH' in code
+    assert '"epoch": cache_epoch' in code
     assert '"entrypoint": spec["entrypoint"]' in code
     assert 'golden.additional_metadata["golden_id"]' in code
-    assert "FRESH_RESPONSES" in code
     assert 'os.chmod(temporary, 0o600)' in code
     assert 'os.replace(temporary, path)' in code
+    path = tmp_path / "checkpoint.json"
+    benchmark.save_response(path, {"status": "success"})
+    assert benchmark._read_record(path) == {"status": "success"}
+    if os.name == "posix":
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_evaluation_uses_actual_retrieval_context_and_counts_failures():
-    code = notebook_text()
+    code = implementation_text()
     assert 'retrieval_context=response["retrieval_context"]' in code
-    assert '"answered": results["successful_cases"]' in code
-    assert '"agent_failures": len(all_failures[agent_id])' in code
-    assert 'metric.name.removesuffix(" [GEval]")' in code
+    assert '"answered": int(answered)' in code
+    assert '"agent_failures": int(failure is not None)' in code
     assert 'name="Answer correctness"' in code
     assert 'name="Uncertainty calibration"' in code
 
@@ -277,19 +332,16 @@ def test_optional_tool_calls_normalization_and_redacted_sdk_mapping():
 
 
 def test_tool_correctness_runs_only_for_goldens_with_expected_tools():
-    full = notebook_text()
+    full = implementation_text()
     assert "ToolCorrectnessMetric(" in full
     assert "ToolCall(" in full
     assert "golden.expected_tools is not None" in full
     assert 'response["tools_called"] is not None' in full
-    assert "if tool_cases:" in full
-    assert 'identifier=f"rag-{agent_id}-tools"' in full
-    assert 'results["tool_cases"]' in full
+    assert 'yield "Tool Correctness", tools,' in full
     assert '"tool_telemetry_cases"' in full
     assert '"total_tool_calls"' in full
     assert '"tool_error_calls"' in full
     assert '"tool_calls_with_arguments"' in full
-
 
 
 def test_cli_agent_wrapper_importable_through_same_generic_factory():
@@ -456,31 +508,19 @@ def test_cli_agent_wrapper_lifecycle_and_trace_passthrough(monkeypatch, tmp_path
 
 def test_generic_agent_config_cache_files_validation(tmp_path):
     """A config file influences the cache key for any agent module."""
-    ns = {}
-    exec(compile(notebook_code()[0], "<benchmark-config>", "exec"), ns)
-    ns["GOLDENS_FILE"] = tmp_path / "deepeval-goldens.json"
-    cache_code = next(cell for cell in notebook_code()
-                      if "def agent_fingerprint(" in cell)
-    # Avoid executing the notebook's evaluation loop; extract one function.
-    import ast
-    nodes = ast.parse(cache_code)
-    fn = next(node for node in nodes.body
-              if isinstance(node, ast.FunctionDef) and node.name == "agent_fingerprint")
-    func = ast.Module(body=[fn], type_ignores=[])
-    exec(compile(func, "<benchmark-cache>", "exec"), ns)
-
     config = tmp_path / "agent.toml"
     config.write_text("model = 'A'", encoding="utf-8")
     spec = {
         "entrypoint": "any_team.wrapper:Wrapper", "revision": "1",
         "cache_files": [str(config)],
     }
-    first = ns["agent_fingerprint"]("team-1", spec)
+    fingerprint = partial(benchmark.agent_fingerprint,
+                          goldens_file=tmp_path / "deepeval-goldens.json")
+    first = fingerprint("team-1", spec)
     config.write_text("model = 'B'", encoding="utf-8")
-    second = ns["agent_fingerprint"]("team-1", spec)
+    second = fingerprint("team-1", spec)
     assert first != second
-    assert second != ns["agent_fingerprint"]("team-2", spec)
-
+    assert second != fingerprint("team-2", spec)
 
 
 def test_notebook_paths_and_default_cli_workspace_from_both_start_directories(monkeypatch):
@@ -554,29 +594,21 @@ def test_sibling_wrapper_dataclass_import_and_failed_import_cleanup(tmp_path, mo
 
 def test_cache_identity_separates_relative_kernel_workspaces(tmp_path, monkeypatch):
     """Identical Golden/agent settings must not reuse a different cwd's cache."""
-    ns = {}
-    exec(compile(notebook_code()[0], "<benchmark-config>", "exec"), ns)
-    cache_cell = next(cell for cell in notebook_code()
-                      if "def agent_fingerprint(" in cell)
-    function = next(node for node in ast.parse(cache_cell).body
-                    if isinstance(node, ast.FunctionDef)
-                    and node.name == "agent_fingerprint")
-    exec(compile(ast.Module(body=[function], type_ignores=[]),
-                 "<benchmark-cache>", "exec"), ns)
     settings = {
         "entrypoint": "cli_agent_wrapper:CliAgentWrapper",
         "kwargs": {"workspace": "."},
         "revision": "same",
     }
+    fingerprint = partial(benchmark.agent_fingerprint,
+                          goldens_file=tmp_path / "goldens.json")
     root = tmp_path / "root"
     nested = root / "flow" / "rag" / "generate_goldens"
     nested.mkdir(parents=True)
     monkeypatch.chdir(root)
-    first = ns["agent_fingerprint"]("cli-agent", settings)
+    first = fingerprint("cli-agent", settings)
     monkeypatch.chdir(nested)
-    second = ns["agent_fingerprint"]("cli-agent", settings)
+    second = fingerprint("cli-agent", settings)
     assert first != second
-
 
 
 def test_cli_agent_knowledge_placeholder_defaults_and_disabled_settings():
@@ -638,3 +670,51 @@ def test_cli_agent_admin_policy_never_reads_system_configuration():
     assert "web_providers=ADMIN_WEB_PROVIDERS" in code
     assert "admin_config_file" not in code
     assert "load_admin_config(" not in code
+
+
+def test_metric_checkpoints_resume_independently(tmp_path, monkeypatch):
+    calls = []
+    fail_once = True
+
+    class Metric:
+        def __init__(self, name):
+            self.name = name
+            self.reason = "reason"
+
+        async def a_measure(self, case):
+            nonlocal fail_once
+            calls.append((self.name, case))
+            if self.name == "Answer Relevancy" and fail_once:
+                fail_once = False
+                raise TimeoutError()
+            return 0.75
+
+    def factories(golden, response, spec, judge, threshold, tool_compare_arguments):
+        assert response["actual_output"] == "identical answer"
+        for name in ("Answer correctness", "Answer Relevancy"):
+            yield name, golden.input, partial(Metric, name)
+
+    monkeypatch.setattr(benchmark, "_metric_factories", factories)
+    dataset = fake_dataset("q")
+    agents = {"team": {"entrypoint": "team:Wrapper", "revision": "1"}}
+    response = benchmark.normalize_answer("identical answer")
+    answers = {"team": {
+        ("q", 1): {"status": "success", "generation_id": "first", "response": response},
+        ("q", 2): {"status": "success", "generation_id": "second", "response": response},
+    }}
+    options = dict(judge=None, judge_identity={"model": "judge"},
+                   goldens_file=tmp_path / "goldens.json", output_dir=tmp_path)
+    first = asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options))
+    assert len(calls) == 4  # identical text in separate runs is judged separately
+    assert first["team"][("q", 1)]["Answer Relevancy"]["status"] == "error"
+    calls.clear()
+    second = asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options))
+    assert calls == [("Answer Relevancy", "q")]
+    assert second["team"][("q", 1)]["Answer Relevancy"]["attempts"] == 2
+    assert second["team"][("q", 1)]["Answer Relevancy"]["score"] == 0.75
+    calls.clear()
+    asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options))
+    assert not calls
+    answers["team"][("q", 1)]["generation_id"] = "regenerated"
+    asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options))
+    assert calls == [("Answer correctness", "q"), ("Answer Relevancy", "q")]
