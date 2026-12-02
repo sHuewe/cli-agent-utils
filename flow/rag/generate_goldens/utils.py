@@ -73,27 +73,43 @@ def validate_agents(agents):
             raise ValueError(f"{name}: cache_files must list up to 32 file paths")
 
 
-def create_judge(provider, model, base_url=None):
-    """Construct the independent DeepEval judge."""
+def create_judge(provider, model, base_url=None, api_key_env=None):
+    """Construct the independent DeepEval judge using an optional key env name.
+
+    OpenAI/OpenRouter retain their provider defaults. Ollama uses no explicit
+    credentials by default; an explicit key is sent as a bearer header.
+    Never put the key itself into the benchmark configuration or fingerprints.
+    """
     from deepeval.models import OpenAIModel, OpenRouterModel, OllamaModel
 
-    if provider == "openrouter":
-        if base_url:
-            raise ValueError("OpenRouter uses its fixed endpoint")
-        judge = OpenRouterModel(model=model, api_key=os.environ["OPENROUTER_API_KEY"])
-    elif provider == "openai":
-        judge = OpenAIModel(
-            model=model, api_key=os.environ["OPENAI_API_KEY"],
-            **({"base_url": base_url} if base_url else {}),
-        )
-    elif provider == "ollama":
-        judge = OllamaModel(
-            model=model,
-            **({"base_url": base_url} if base_url else {}),
-        )
-    else:
+    if provider not in {"openai", "openrouter", "ollama"}:
         raise ValueError(f"Unsupported judge provider: {provider}")
-    return judge
+    if provider == "openrouter" and base_url:
+        raise ValueError("OpenRouter uses its fixed endpoint")
+    if api_key_env is None:
+        api_key_env = {
+            "openai": "OPENAI_API_KEY",
+            "openrouter": "OPENROUTER_API_KEY",
+        }.get(provider)
+    api_key = None
+    if api_key_env is not None:
+        if not isinstance(api_key_env, str) or not api_key_env.strip():
+            raise ValueError("api_key_env must be a nonempty environment variable name")
+        api_key = os.environ.get(api_key_env)
+        if not api_key or not api_key.strip():
+            raise ValueError(f"Judge API key environment variable {api_key_env!r} is missing or empty")
+    if provider == "openrouter":
+        return OpenRouterModel(model=model, api_key=api_key)
+    if provider == "openai":
+        return OpenAIModel(
+            model=model, api_key=api_key,
+            **({"base_url": base_url} if base_url else {}),
+        )
+    return OllamaModel(
+        model=model,
+        **({"base_url": base_url} if base_url else {}),
+        **({"headers": {"Authorization": f"Bearer {api_key}"}} if api_key is not None else {}),
+    )
 
 
 class AgentWrapper(Protocol):
@@ -269,10 +285,11 @@ def response_file(agent_id, spec, golden, *, goldens_file, output_dir, cache_epo
         golden.additional_metadata["golden_id"],
         golden.input, golden.expected_output,
     ], ensure_ascii=False).encode("utf-8")).hexdigest()
-    return output_dir / "responses" / f"{key}.json"
+    return _cache_path(output_dir) / "responses" / f"{key}.json"
 
 
 def read_cached_response(path):
+    path = _cache_path(path)
     if not path.is_file() or path.is_symlink() or path.stat().st_size > 16_000_000:
         return None
     try:
@@ -289,6 +306,7 @@ def read_cached_response(path):
 
 
 def save_response(path, response):
+    path = _cache_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = None
     try:
@@ -338,10 +356,26 @@ def _golden_key(golden):
                     golden.input, golden.expected_output])
 
 
+def _extended_windows_path(absolute_path):
+    """Convert an absolute Windows drive or UNC path to its extended form."""
+    if absolute_path.startswith(("\\\\?\\", "\\\\.\\")):
+        return absolute_path
+    if absolute_path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + absolute_path[2:]
+    return "\\\\?\\" + absolute_path
+
+
+def _cache_path(path):
+    """Use extended-length paths for cache I/O on Windows, not for identities."""
+    if os.name == "nt":
+        return Path(_extended_windows_path(os.path.abspath(os.fspath(path))))
+    return Path(path)
+
+
 def _agent_dir(agent_id, output_dir):
     if not isinstance(agent_id, str) or not re.fullmatch(r"[a-z][a-z0-9_-]{0,40}", agent_id):
         raise ValueError(f"Invalid agent ID: {agent_id!r}")
-    root = Path(output_dir) / "runs"
+    root = _cache_path(output_dir) / "runs"
     path = root / agent_id
     if root.is_symlink() or path.is_symlink():
         raise ValueError("Refusing symlink run cache directory")
@@ -356,6 +390,7 @@ def _run_dir(agent_id, spec, run_id, *, goldens_file, output_dir, cache_epoch):
 
 
 def _read_record(path):
+    path = _cache_path(path)
     if path.is_symlink():
         raise ValueError(f"Refusing symlink checkpoint: {path}")
     if not path.is_file():
@@ -404,7 +439,7 @@ async def ask_agents(
     validate_agents(agents)
     if type(num_runs) is not int or num_runs < 1:
         raise ValueError("num_runs must be a positive integer")
-    output_dir = Path(output_dir)
+    output_dir = _cache_path(output_dir)
     notebook_dir = Path(notebook_dir) if notebook_dir is not None else Path(__file__).resolve().parent
     all_responses, all_failures = {}, {}
     for agent_id, spec in agents.items():
@@ -542,6 +577,17 @@ def _judge_fingerprint(judge_identity, spec, threshold, tool_compare_arguments):
     })
 
 
+def _metric_paths(directory, judge_key, golden_key, generation_key, name):
+    """Return compact and legacy paths; keep the entire SHA-256 identity."""
+    root = directory / "evaluations"
+    key = _digest([judge_key, golden_key, generation_key, name])
+    compact = root / f"{key}.json"
+    legacy = root / judge_key / golden_key / generation_key / (
+        name.lower().replace(" ", "_") + ".json"
+    )
+    return compact, legacy
+
+
 def _valid_metric(record):
     if not record or record.get("status") != "success":
         return False
@@ -580,15 +626,23 @@ async def evaluate_agents(
                     tool.model_dump(mode="json") for tool in golden.expected_tools
                 ]
                 generation_key = _digest([answer_record["generation_id"], response, expected_tools])
-                metric_dir = (directory / "evaluations" / judge_key /
-                              _golden_key(golden) / generation_key)
+                golden_key = _golden_key(golden)
                 metrics = results[key] = {}
                 for name, case, factory in _metric_factories(
                     golden, response, spec, judge, threshold, tool_compare_arguments,
                 ):
-                    path = metric_dir / (name.lower().replace(" ", "_") + ".json")
+                    path, legacy_path = _metric_paths(
+                        directory, judge_key, golden_key, generation_key, name,
+                    )
                     previous = _read_record(path)
+                    # Preserve existing evaluations without making the old layout
+                    # authoritative after a fresh run or a failed new attempt.
+                    from_legacy = previous is None and not path.exists()
+                    if from_legacy:
+                        previous = _read_record(legacy_path)
                     if not fresh_evaluation and _valid_metric(previous):
+                        if from_legacy:
+                            save_response(path, previous)
                         metrics[name] = previous
                         continue
                     try:
@@ -717,7 +771,7 @@ def _reset_agent(agent_id, namespace, *, dataset_factory, manager, serialize):
     checkpoint_for = partial(
         response_file,
         goldens_file=namespace["GOLDENS_FILE"],
-        output_dir=Path(namespace["OUTPUT_DIR"]),
+        output_dir=_cache_path(namespace["OUTPUT_DIR"]),
         cache_epoch=namespace.get("CACHE_EPOCH", ""),
     )
 
@@ -822,7 +876,7 @@ def reset_agent(agent_id: str) -> None:
     if missing:
         raise RuntimeError(f"Execute configuration first; missing: {', '.join(missing)}")
     spec = namespace["AGENTS"][agent_id]
-    output_dir = Path(namespace["OUTPUT_DIR"])
+    output_dir = _cache_path(namespace["OUTPUT_DIR"])
     directory = _agent_dir(agent_id, output_dir)
 
     # Legacy run-1 import must not resurrect answers after a reset.
