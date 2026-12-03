@@ -41,7 +41,7 @@ cli-agent-flow run flow/source_knowledge/documentation/phase-d.toml --workspace 
 cli-agent-flow run flow/source_knowledge/documentation/phase-e.toml --workspace .
 ```
 Run either or both output branches. Results: source-knowledge/okf/index.md
-and source-knowledge/docs/documentation.md (multi layout: category documents
+and source-knowledge/docs/documentation.md (multi layout: functional and technical documents
 linked from index.md). All analysis state is under source-knowledge/state.
 A inventories and chunks, B independently reviews source claims, C groups
 bounded batches into a shared topic registry, D creates per-format plans,
@@ -84,3 +84,32 @@ these system prompts does not invalidate existing checkpoints. To rerun an
 affected model step, explicitly remove its relevant checkpoints (downstream
 keys already depend on changed results). Never edit generated state while a
 flow is running.
+
+## Functional and technical perspectives
+
+Every extracted and independently reviewed Knowledge Item has a required
+`audience`: `user`, `developer` or `both`, independent of its existing category.
+User-facing facts cover behavior, workflows, dependencies, configuration,
+interfaces and operations. Developer facts cover evidenced code architecture,
+modules and responsibilities, concrete symbols, internal interfaces, data and
+control flow, implementation dependencies and extension points. Shared facts
+are stored once and placed in the functional view. Topic grouping partitions
+by view as well as category; related topics preferentially link across views
+when they have source overlap or matching titles. No semantic link completeness
+is guaranteed. A view with no supported facts is not filled with invented text.
+
+OKF publishes user/shared topics under the existing category folders and
+developer topics under `technical/<category>/`, with recursive navigation and
+relative cross-view links. Single-document Markdown publishes a functional
+part followed by a technical part (only when the corresponding view exists).
+Multi-document Markdown publishes up to two documents,
+`functional-documentation.md` and `technical-documentation.md`, linked from
+`index.md`. Both layouts include related-section links and source references.
+
+The audience field changes the extraction/review data contract and the
+knowledge, topic and plan registry versions. Existing pre-audience states
+must be refreshed by rerunning A–C and D–E for the desired outputs. The
+existing content-addressed mechanism selects new checkpoint keys because
+the schema, Python implementation and task prompts changed; no new system
+prompt invalidation behavior is introduced. Existing untouched managed
+publications are replaced normally; manually modified output remains protected.

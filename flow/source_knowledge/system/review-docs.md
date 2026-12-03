@@ -4,3 +4,5 @@ conditions, limitations and unsupported assumptions. Improve readability,
 logical order and terminology for human readers while preserving all facts.
 Keep the requested language and chapter scope. Return the complete repaired
 body and ok only if it meets the contract; otherwise return unresolved.
+
+Check that the functional text serves users and that technical text helps developers navigate and understand the implementation. Retain all assigned facts while correcting abstraction and organization.

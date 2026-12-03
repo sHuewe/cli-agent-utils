@@ -26,7 +26,7 @@ def seed(root):
 
 
 def claim(task):
-    return {"category":"behavior","topic":"Lifecycle","statement":f"The file {task['path']} defines a lifecycle function.",
+    return {"audience":"user","category":"behavior","topic":"Lifecycle","statement":f"The file {task['path']} defines a lifecycle function.",
             "evidence":[{"start_line":task["start"],"end_line":task["end"]}]}
 
 
@@ -170,3 +170,112 @@ def test_explicit_source_root_cannot_select_pipeline_infrastructure(tmp_path, ro
     write(tmp_path, p.CONFIG, {"source_roots": [root]})
     with pytest.raises(ValueError, match="Source root is excluded"):
         p.inventory(tmp_path)
+
+
+def audience_ready(root):
+    a=seed(root)
+    for task in a["tasks"]:
+        rows=[claim(task)]
+        if task["path"]=="src/a/main.py":
+            rows.extend([
+                {**claim(task), "audience":"developer",
+                 "statement":"The start function implements lifecycle initialization."},
+                {**claim(task), "audience":"both",
+                 "statement":"The start function returns a boolean result."},
+            ])
+        write(root,f"{p.STATE}/extractions/{task['key']}.json",{"items":rows})
+    for task in p.extraction_review_tasks(root,a)["tasks"]:
+        proposal=p.load(root,task["proposal"])
+        write(root,f"{p.STATE}/extraction-reviews/{task['key']}.json",{"status":"ok",**proposal})
+    k=p.collect(root,a)
+    write(root,p.STATE+"/knowledge.json",k)
+    for task in p.topic_tasks(root,k)["tasks"]:
+        write(root,f"{p.STATE}/topic-reviews/{task['key']}.json",{"groups":[{"title":"Lifecycle","item_ids":task["item_ids"]}]})
+    t=p.registry(root,k)
+    write(root,p.STATE+"/topics.json",t)
+    return k,t
+
+
+def test_audience_required_and_validated(tmp_path):
+    a=seed(tmp_path)
+    task=a["tasks"][0]
+    row=claim(task)
+    del row["audience"]
+    with pytest.raises(ValueError,match="Invalid knowledge item fields"):
+        p.item_rows({"items":[row]},task)
+    row["audience"]="unknown"
+    with pytest.raises(ValueError,match="Invalid knowledge audience"):
+        p.item_rows({"items":[row]},task)
+    for audience in ("user","developer","both"):
+        row["audience"]=audience
+        assert p.item_rows({"items":[row]},task)[0]["audience"]==audience
+    import jsonschema
+    for name in ("items","items-review"):
+        schema=json.loads((ROOT/"schemas"/(name+".json")).read_text())
+        result={"items":[row]}
+        if name=="items-review":
+            result["status"]="ok"
+        jsonschema.validate(result,schema)
+        row["audience"]="unknown"
+        with pytest.raises(jsonschema.ValidationError):
+            jsonschema.validate(result,schema)
+        row["audience"]="both"
+
+
+@pytest.mark.parametrize("mode,layout",[("okf","single"),("docs","single"),("docs","multi")])
+def test_audience_views_and_cross_links(tmp_path,mode,layout):
+    write(tmp_path,p.CONFIG,{"document_layout":layout})
+    k,t=audience_ready(tmp_path)
+    assert len(t["topics"])==2
+    functional,technical=t["topics"]
+    assert functional["view"]=="functional"
+    assert functional["audiences"]==["both","user"]
+    assert technical["view"]=="technical"
+    assert technical["audiences"]==["developer"]
+    assert technical["id"] in functional["related"]
+    assert functional["id"] in technical["related"]
+    planned=p.plan(tmp_path,mode,k,t)
+    assert len(planned["tasks"])==2
+    assert {i for task in planned["tasks"] for i in task["item_ids"]}=={i["id"] for i in k["items"]}
+    assert sum(len(task["item_ids"]) for task in planned["tasks"])==len(k["items"])
+    f,d=planned["tasks"]
+    assert f["view"]=="functional" and d["view"]=="technical"
+    for task in planned["tasks"]:
+        payload=p.load(tmp_path,task["payload"])
+        assert payload["view"]==task["view"]
+        assert {p.audience_view(i["audience"]) for i in payload["items"]}=={task["view"]}
+        write(tmp_path,f"{p.STATE}/{mode}/drafts/{task['key']}.json",
+              {"body":"A documented lifecycle function.\n\n### Details\n\nFurther details.","covered_item_ids":task["item_ids"]})
+    write(tmp_path,f"{p.STATE}/{mode}/plan.json",planned)
+    for task in p.section_review_tasks(tmp_path,mode,planned)["tasks"]:
+        draft=p.load(tmp_path,task["draft"])
+        write(tmp_path,f"{p.STATE}/{mode}/reviews/{task['key']}.json",{"status":"ok",**draft})
+    assert p.run(tmp_path,"publish",mode)["status"]=="ok"
+    target=tmp_path/"source-knowledge"/mode
+    if mode=="okf":
+        assert f["path"].startswith("behavior/")
+        assert d["path"].startswith("technical/behavior/")
+        assert "(technical/index.md)" in (target/"index.md").read_text()
+        assert "(behavior/index.md)" in (target/"technical/index.md").read_text()
+        assert (target/"technical/behavior/index.md").is_file()
+        assert "(../"+d["path"]+")" in (target/f["path"]).read_text()
+        assert "(../../"+f["path"]+")" in (target/d["path"]).read_text()
+    elif layout=="single":
+        doc=(target/"documentation.md").read_text()
+        assert doc.index("## Functional documentation")<doc.index("## Technical documentation")
+        assert "#### Details" in doc
+        assert "(#"+d["id"]+")" in doc
+        assert "(#"+f["id"]+")" in doc
+    else:
+        assert f["path"]=="functional-documentation.md"
+        assert d["path"]=="technical-documentation.md"
+        index=(target/"index.md").read_text()
+        assert index.index(f["path"])<index.index(d["path"])
+        assert "("+d["path"]+"#"+d["id"]+")" in (target/f["path"]).read_text()
+        assert "("+f["path"]+"#"+f["id"]+")" in (target/d["path"]).read_text()
+    assert p.run(tmp_path,"publish",mode)["status"]=="unchanged"
+
+
+def test_demote_headings_preserves_code():
+    body="### Heading\n\n~~~python\n### literal\n~~~\n\n#### Subheading"
+    assert p.demote_headings(body)=="#### Heading\n\n~~~python\n### literal\n~~~\n\n##### Subheading"

@@ -19,3 +19,5 @@ invent IDs or paths. Python owns publication, navigation and metadata.
 Follow the language and structured output contract of the step. Complete only
 the requested operation; do not perform later pipeline phases or add commentary
 outside the required response.
+
+Maintain the distinction between functional knowledge (users/integrators/operators: what the software does and how to use it) and technical knowledge (developers: how the code implements it and where responsibilities reside). Both are first-class outputs. Never substitute code trivia for useful technical knowledge or functional descriptions for evidenced implementation analysis.

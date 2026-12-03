@@ -5,3 +5,5 @@ Prefer explicit terminology and compact, self-contained explanations over
 tutorial-style narrative or repetitive prose. Write the requested language.
 Do not invent adjacent concepts, YAML metadata, links or source references;
 the deterministic publisher owns those elements.
+
+For functional view focus on observable behavior and use; for technical view focus on code architecture, responsibilities, concrete symbols and internal processing. Preserve independently retrievable knowledge in each view.

@@ -12,12 +12,20 @@
         "type": "object",
         "additionalProperties": false,
         "required": [
+          "audience",
           "category",
           "topic",
           "statement",
           "evidence"
         ],
         "properties": {
+          "audience": {
+            "enum": [
+              "user",
+              "developer",
+              "both"
+            ]
+          },
           "category": {
             "enum": [
               "architecture",

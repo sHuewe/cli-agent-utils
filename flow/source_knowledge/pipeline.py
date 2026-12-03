@@ -24,6 +24,26 @@ CONFIG = "source-knowledge.json"
 ROOT = Path(__file__).resolve().parent
 CATEGORIES = ("architecture", "behavior", "interface", "configuration", "data",
               "workflow", "security", "operations", "constraint")
+AUDIENCES = ("user", "developer", "both")
+VIEW_TITLES = {"functional": "Functional documentation", "technical": "Technical documentation"}
+VIEW_CATEGORIES = {
+    "functional": ("behavior", "workflow", "interface", "configuration", "operations",
+                   "data", "architecture", "security", "constraint"),
+    "technical": ("architecture", "interface", "data", "workflow", "behavior",
+                  "configuration", "security", "operations", "constraint"),
+}
+
+
+def audience_view(audience):
+    if audience not in AUDIENCES:
+        raise ValueError("Invalid knowledge audience.")
+    return "technical" if audience == "developer" else "functional"
+
+
+def topic_order(topic):
+    view = topic["view"]
+    return (view == "technical", VIEW_CATEGORIES[view].index(topic["category"]),
+            normalized(topic["title"]), topic["id"])
 SUFFIXES = set(".py .java .kt .kts .go .rs .c .h .cpp .hpp .cs .js .jsx .ts .tsx .vue .svelte .rb .php .swift .scala .sh .ps1 .bat .cmd .sql .proto .graphql .yaml .yml .toml .json .xml .properties .ini .conf .cfg .md .rst .gradle .tf .html .css .scss .dart .lua .r .ex .exs .erl .fs .vb .groovy".split())
 NAMES = {"dockerfile", "makefile", "gemfile", "rakefile", "jenkinsfile", "procfile", "cmakelists.txt", "requirements.txt", "readme", "license"}
 SKIP = {".git", ".svn", ".hg", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache",
@@ -269,8 +289,10 @@ def item_rows(value, task):
         raise ValueError("Invalid extraction items.")
     rows, seen = [], set()
     for item in value["items"]:
-        if not isinstance(item, dict) or set(item) != {"category","topic","statement","evidence"}:
+        if not isinstance(item, dict) or set(item) != {"audience","category","topic","statement","evidence"}:
             raise ValueError("Invalid knowledge item fields.")
+        audience = item["audience"]
+        audience_view(audience)  # Reject missing/unknown target audiences before grouping.
         category = item["category"]
         if category not in CATEGORIES:
             raise ValueError("Invalid knowledge category.")
@@ -290,7 +312,7 @@ def item_rows(value, task):
         if ident in seen:
             raise ValueError("Duplicate knowledge item in extraction.")
         seen.add(ident)
-        rows.append({"id": ident, "category": category, "topic": topic, "statement": statement,
+        rows.append({"id": ident, "audience": audience, "category": category, "topic": topic, "statement": statement,
                      "evidence": sorted(ranges, key=lambda x:(x["start_line"], x["end_line"]))})
     return rows
 
@@ -327,13 +349,17 @@ def collect(workspace, a):
             if old:
                 if normalized(old["topic"]) != normalized(row["topic"]):
                     raise ValueError("Inconsistent topic for duplicate source claim.")
+                # Identical claims remain one fact. Classification differences
+                # across evidence chunks are resolved to the shared audience.
+                if old["audience"] != row["audience"]:
+                    old["audience"] = "both"
                 spans = {encoded(e): e for e in old["evidence"] + row["evidence"]}
                 old["evidence"] = [spans[k] for k in sorted(spans)]
             else:
                 items[row["id"]] = row
     if not items:
         raise ValueError("No verified source Knowledge Items.")
-    result = {"schema":"source.knowledge.v1", "source":a["fingerprint"], "items":sorted(items.values(),key=lambda i:i["id"])}
+    result = {"schema":"source.knowledge.v2", "source":a["fingerprint"], "items":sorted(items.values(),key=lambda i:i["id"])}
     result["fingerprint"] = digest(result)
     return result
 
@@ -343,15 +369,15 @@ def topic_tasks(workspace, knowledge):
     # Stable bounded batches by source path/category and hash bucket; topics
     # from different batches are subsequently reconciled by normalized title.
     for item in knowledge["items"]:
-        groups[(item["category"], item["evidence"][0]["path"], item["id"][-1])].append(item)
+        groups[(audience_view(item["audience"]), item["category"], item["evidence"][0]["path"], item["id"][-1])].append(item)
     tasks = []
     version = versions("prompts/group_topics.md", "schemas/topics.json")
-    for (category, path, bucket), items in sorted(groups.items()):
+    for (view, category, path, bucket), items in sorted(groups.items()):
         for offset in range(0, len(items), 24):
             part = items[offset:offset+24]
-            ident = key("topics", [category,path,bucket,part,version])
-            payload = {"category":category,"items":part}
-            tasks.append({"key":ident,"category":category,"payload":artifact(workspace,"topics",ident,payload),
+            ident = key("topics", [view,category,path,bucket,part,version])
+            payload = {"view":view,"category":category,"items":part}
+            tasks.append({"key":ident,"view":view,"category":category,"payload":artifact(workspace,"topics",ident,payload),
                           "item_ids":[i["id"] for i in part]})
     return {"tasks":tasks}
 
@@ -372,19 +398,29 @@ def registry(workspace, knowledge):
             if any(not isinstance(i,str) or i not in task["item_ids"] for i in ids):
                 raise ValueError("Unknown topic Knowledge Item ID.")
             assigned.extend(ids)
-            ident = key("topic", [task["category"],normalized(title)])
-            topic = grouped.setdefault(ident, {"id":ident,"title":title,"category":task["category"],"item_ids":[]})
+            ident = key("topic", [task["view"],task["category"],normalized(title)])
+            topic = grouped.setdefault(ident, {"id":ident,"title":title,"view":task["view"],"category":task["category"],"item_ids":[]})
             topic["item_ids"].extend(ids)
         if len(assigned)!=len(set(assigned)) or set(assigned)!=set(task["item_ids"]):
             raise ValueError("Topic groups must partition all supplied Knowledge Items.")
-    topics = sorted(grouped.values(),key=lambda t:(t["category"],t["id"]))
+    topics = sorted(grouped.values(),key=topic_order)
     paths = {t["id"]:{e["path"] for i in t["item_ids"] for e in by_id[i]["evidence"]} for t in topics}
     for t in topics:
         t["item_ids"].sort()
-        # Bounded deterministic source-overlap relationships.
-        scores = [(len(paths[t["id"]] & paths[other["id"]]),other["id"]) for other in topics if other["id"]!=t["id"]]
-        t["related"] = [ident for score,ident in sorted(scores,key=lambda x:(-x[0],x[1])) if score][:8]
-    result = {"schema":"source.topics.v1","source":knowledge["source"],"knowledge":knowledge["fingerprint"],"topics":topics}
+        t["audiences"] = sorted({by_id[i]["audience"] for i in t["item_ids"]})
+        # Prefer cross-view navigation when two topics share source evidence
+        # or a specific topic name. Keep the existing bounded same-view links.
+        scores = []
+        for other in topics:
+            if other["id"] == t["id"]:
+                continue
+            overlap = len(paths[t["id"]] & paths[other["id"]])
+            same_title = normalized(t["title"]) == normalized(other["title"])
+            cross = t["view"] != other["view"]
+            if overlap or (cross and same_title):
+                scores.append((not cross, not same_title, -overlap, other["id"]))
+        t["related"] = [score[-1] for score in sorted(scores)[:8]]
+    result = {"schema":"source.topics.v2","source":knowledge["source"],"knowledge":knowledge["fingerprint"],"topics":topics}
     result["fingerprint"] = digest(result)
     return result
 
@@ -410,7 +446,7 @@ def plan(workspace, mode, knowledge, topics):
     by_id = {i["id"]:i for i in knowledge["items"]}
     tasks = []
     version = versions("prompts/write_section.md","schemas/section.json")
-    for topic in topics["topics"]:
+    for topic in sorted(topics["topics"], key=topic_order):
         # Bounded generation: docs can contain many sections but only one
         # physical document by default; OKF has one file per bounded concept.
         limit = 12 if mode=="okf" else 24
@@ -420,15 +456,23 @@ def plan(workspace, mode, knowledge, topics):
             number = offset//limit+1
             title = topic["title"] + (f" ({number})" if len(ids)>limit else "")
             identity = key("section",[mode,topic["id"],number])
-            path = (f"{topic['category']}/{slug(topic['title'])}-{topic['id'][-12:]}" +
-                    (f"-{number}" if number>1 else "")+".md") if mode=="okf" else (
-                    "documentation.md" if cfg["document_layout"]=="single" else topic["category"]+".md")
-            payload = {"mode":mode,"language":cfg["language"],"title":title,"category":topic["category"],"items":part}
+            view = topic["view"]
+            if any(audience_view(i["audience"]) != view for i in part):
+                raise ValueError("Topic contains Knowledge Items from the wrong audience view.")
+            if mode == "okf":
+                folder = ("technical/" if view == "technical" else "") + topic["category"]
+                path = (f"{folder}/{slug(topic['title'])}-{topic['id'][-12:]}" +
+                        (f"-{number}" if number > 1 else "") + ".md")
+            else:
+                path = ("documentation.md" if cfg["document_layout"] == "single"
+                        else view + "-documentation.md")
+            payload = {"mode":mode,"language":cfg["language"],"title":title,
+                       "view":view,"category":topic["category"],"items":part}
             ident = key("write",[identity,payload,version])
             tasks.append({"key":ident,"id":identity,"topic":topic["id"],"title":title,"category":topic["category"],
-                          "path":path,"payload":artifact(workspace,"sections",ident,payload),
+                          "view":view,"path":path,"payload":artifact(workspace,"sections",ident,payload),
                           "item_ids":[i["id"] for i in part]})
-    return {"schema":"source.plan.v1","mode":mode,"registry":topics["fingerprint"],
+    return {"schema":"source.plan.v2","mode":mode,"registry":topics["fingerprint"],
             "language":cfg["language"],"layout":cfg["document_layout"] if mode=="docs" else "concepts","tasks":tasks}
 
 
@@ -468,6 +512,24 @@ def source_refs(items):
     return "\n".join(f"- {p.replace(chr(96), chr(39))}:{start}–{end}" for p,start,end in sorted(refs))
 
 
+def demote_headings(body):
+    """Move Markdown body headings one level down, except fenced code."""
+    lines=[]
+    fence=None
+    for line in body.split("\n"):
+        match=re.match(r"^ {0,3}(\x60{3,}|~{3,})(.*)$",line)
+        if match:
+            marker,tail=match.groups()
+            if fence is None:
+                fence=marker
+            elif marker[0]==fence[0] and len(marker)>=len(fence) and not tail.strip():
+                fence=None
+        elif fence is None:
+            line=re.sub(r"^( {0,3})(#{3,5})(?=\s)",r"\1#\2",line)
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def publish(workspace,mode,knowledge,topics,planned):
     by_id={i["id"]:i for i in knowledge["items"]}
     reviewed=section_review_tasks(workspace,mode,planned)
@@ -478,19 +540,32 @@ def publish(workspace,mode,knowledge,topics,planned):
         refs=source_refs([by_id[i] for i in task["item_ids"]])
         sections.append((task,body,refs))
     files={}
+    by_topic=defaultdict(list)
+    for task, _, _ in sections:
+        by_topic[task["topic"]].append(task)
+    related={t["id"]:t["related"] for t in topics["topics"]}
+
+    def links_for(task):
+        links=[]
+        for ident in related[task["topic"]]:
+            if not by_topic[ident]:
+                continue
+            other=by_topic[ident][0]
+            if mode == "okf":
+                target=posixpath.relpath(other["path"],posixpath.dirname(task["path"]))
+            elif task["path"] == other["path"]:
+                target="#" + other["id"]
+            else:
+                target=posixpath.relpath(other["path"],posixpath.dirname(task["path"]) or ".") + "#" + other["id"]
+            suffix = (" (technical)" if other["view"] == "technical" else " (functional)") if task["view"] != other["view"] else ""
+            links.append(f"- [{label(other['title'])}{suffix}]({target})")
+        return links
+
     if mode=="okf":
-        by_topic=defaultdict(list)
         categories=defaultdict(list)
         for task,body,refs in sections:
-            by_topic[task["topic"]].append(task)
-            categories[task["category"]].append(task)
-        related={t["id"]:t["related"] for t in topics["topics"]}
-        for task,body,refs in sections:
-            links=[]
-            for ident in related[task["topic"]]:
-                if by_topic[ident]:
-                    other=by_topic[ident][0]
-                    links.append(f"- [{label(other['title'])}]({posixpath.relpath(other['path'],posixpath.dirname(task['path']))})")
+            categories[posixpath.dirname(task["path"])].append(task)
+            links=links_for(task)
             title=task["title"]
             raw="---\ntype: concept\ntitle: "+json.dumps(title,ensure_ascii=False)+"\n---\n# "+title+"\n\n"+body+"\n\n## Source references\n\n"+refs+"\n"
             if links:
@@ -498,24 +573,58 @@ def publish(workspace,mode,knowledge,topics,planned):
             if task["path"] in files:
                 raise ValueError("Concept path collision.")
             files[task["path"]]=raw.encode("utf-8")
-        files["index.md"]=("# Source knowledge\n\n"+"\n".join(f"- [{c}]({c}/index.md)" for c in sorted(categories))+"\n").encode()
-        for c, tasks in categories.items():
-            files[c+"/index.md"]=("# "+c.title()+"\n\n"+"\n".join(f"- [{label(t['title'])}]({posixpath.basename(t['path'])})" for t in tasks)+"\n").encode("utf-8")
+        # Every directory, including the technical parent, gets navigation.
+        children=defaultdict(set)
+        for folder in categories:
+            current=folder
+            while current:
+                parent=posixpath.dirname(current)
+                children[parent].add(current)
+                current=parent
+        for folder in sorted(set(categories)|set(children)):
+            title=("Source knowledge" if not folder else
+                   "Technical knowledge" if folder=="technical" else
+                   posixpath.basename(folder).replace("-", " ").title())
+            child_folders=sorted(children[folder],key=lambda name:(name=="technical",name))
+            entries=[f"- [{posixpath.basename(child).replace('-', ' ').title()}]({posixpath.relpath(child+'/index.md',folder or '.')})"
+                     for child in child_folders]
+            entries.extend(f"- [{label(t['title'])}]({posixpath.basename(t['path'])})" for t in categories[folder])
+            files[(folder+"/" if folder else "")+"index.md"]=("# "+title+"\n\n"+"\n".join(entries)+"\n").encode("utf-8")
     else:
         documents=defaultdict(list)
         for task,body,refs in sections:
             documents[task["path"]].append((task,body,refs))
         for path,parts in documents.items():
-            title="Software documentation" if path=="documentation.md" else path.removesuffix(".md").title()
+            single=path=="documentation.md"
+            title="Software documentation" if single else VIEW_TITLES[parts[0][0]["view"]]
             toc=["# "+title,"\n## Contents\n"]
             bodies=[]
-            for task,body,refs in parts:
-                anchor=task["id"]
-                toc.append(f"- [{label(task['title'])}](#{anchor})")
-                bodies.append(f'<a id="{anchor}"></a>\n## {task["title"]}\n\n{body}\n\n### Source references\n\n{refs}')
+            for view in VIEW_TITLES:
+                group=[(task,body,refs) for task,body,refs in parts if task["view"]==view]
+                if not group:
+                    continue
+                if single:
+                    toc.append(f"- [{VIEW_TITLES[view]}](#{view}-documentation)")
+                    bodies.append(f'<a id="{view}-documentation"></a>\n## {VIEW_TITLES[view]}')
+                for task,body,refs in group:
+                    anchor=task["id"]
+                    toc.append(f"{'  ' if single else ''}- [{label(task['title'])}](#{anchor})")
+                    # LLM bodies have H3+ headings. A single-document part adds
+                    # one level; preserve literal headings inside code fences.
+                    if single:
+                        body=demote_headings(body)
+                    heading="###" if single else "##"
+                    subheading="####" if single else "###"
+                    section=f'<a id="{anchor}"></a>\n{heading} {task["title"]}\n\n{body}\n\n{subheading} Source references\n\n{refs}'
+                    links=links_for(task)
+                    if links:
+                        section+=f"\n\n{subheading} Related sections\n\n"+"\n".join(links)
+                    bodies.append(section)
             files[path]=("\n".join(toc)+"\n\n"+"\n\n".join(bodies)+"\n").encode("utf-8")
-        if len(documents)>1 or planned["layout"]=="multi":
-            files["index.md"]=("# Software documentation\n\n"+"\n".join(f"- [{p.removesuffix('.md').title()}]({p})" for p in sorted(documents))+"\n").encode()
+        if planned["layout"]=="multi":
+            files["index.md"]=("# Software documentation\n\n"+"\n".join(
+                f"- [{VIEW_TITLES[view]}]({view}-documentation.md)"
+                for view in VIEW_TITLES if view+"-documentation.md" in documents)+"\n").encode("utf-8")
     manifest={"schema":"source.publication.v1","mode":mode,"plan":digest(planned),"files":{p:digest(raw) for p,raw in files.items()}}
     files["manifest.json"]=encoded(manifest)
     target=f"source-knowledge/{mode}"
