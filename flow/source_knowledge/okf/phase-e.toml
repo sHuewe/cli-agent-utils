@@ -1,4 +1,6 @@
 version = 1
+system_prompt_file = "flow/source_knowledge/system/base.md"
+system_prompt_mode = "replace"
 exclude_paths = ["flow"]
 result = "steps.publish.output"
 
@@ -19,6 +21,8 @@ timeout_seconds = 600
 
 [[steps]]
 id = "write"
+system_prompt_file = "flow/source_knowledge/system/write-okf.md"
+system_prompt_mode = "append"
 foreach = "steps.write_tasks.output.tasks"
 iteration_id = "${item.key}"
 prompt_file = "flow/source_knowledge/prompts/write_section.md"
@@ -43,6 +47,8 @@ timeout_seconds = 600
 
 [[steps]]
 id = "review"
+system_prompt_file = "flow/source_knowledge/system/review-okf.md"
+system_prompt_mode = "append"
 foreach = "steps.review_tasks.output.tasks"
 iteration_id = "${item.key}"
 prompt_file = "flow/source_knowledge/prompts/review_section.md"

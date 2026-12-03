@@ -3,7 +3,8 @@
 Shared, source-grounded analysis with independent OKF and human-documentation
 renderers. This is separate from the legacy source flow and document-derived OKF
 v4. Requires Python 3.11+, PyYAML (workspace dependency), and cli-agent-flow
-with Python script steps and structured JSON checkpoints.
+with Python script steps, structured JSON checkpoints and flow/step system
+prompt support (cli-agent PR #331 or later).
 
 Copy the flow directory together with the existing flow/okf/v4 Python helpers
 into the project workspace (or use the repository itself as workspace).
@@ -66,3 +67,18 @@ move such a directory before regenerating. Importing arbitrary existing docs
 or OKFs is intentionally deferred. Old checkpoints are not automatically
 garbage collected. Independent review improves coverage but cannot guarantee
 every semantic claim; source ranges are validated deterministically.
+
+## System prompts
+
+All model-containing phases (B, C and both E variants) explicitly replace the
+configurable base system prompt with `system/base.md`. Individual LLM steps
+append their specialized role from the same directory. The OKF and documentation
+writers and reviewers have separate roles. Deterministic A/D phases and Python
+steps do not set model-specific prompts. Paths are workspace-relative. The
+runtime's own MCP, permission, time and structured-output rules are unchanged.
+The task prompts and schemas remain unchanged, and the system prompt files are
+intentionally NOT included in content-addressed checkpoint keys. Editing only
+these system prompts does not invalidate existing checkpoints. To rerun an
+affected model step, explicitly remove its relevant checkpoints (downstream
+keys already depend on changed results). Never edit generated state while a
+flow is running.

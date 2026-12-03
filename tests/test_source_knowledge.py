@@ -113,3 +113,34 @@ def test_flow_layout_and_schemas():
                 jsonschema.Draft202012Validator.check_schema(json.loads(schema.read_text()))
                 assert step["workspace_access"]=="read"
                 assert step["overwrite_output"] is False
+
+
+def test_system_prompt_roles_are_scoped_to_model_steps():
+    workspace = ROOT.parents[1]
+    expected = {
+        "phase-b.toml": {"extract": "extract", "review": "review-source"},
+        "phase-c.toml": {"group": "topics"},
+        "okf/phase-e.toml": {"write": "write-okf", "review": "review-okf"},
+        "documentation/phase-e.toml": {"write": "write-docs", "review": "review-docs"},
+    }
+    for path in ROOT.rglob("*.toml"):
+        flow = tomllib.loads(path.read_text(encoding="utf-8"))
+        roles = expected.get(path.relative_to(ROOT).as_posix(), {})
+        if roles:
+            assert flow["system_prompt_file"] == "flow/source_knowledge/system/base.md"
+            assert flow["system_prompt_mode"] == "replace"
+            assert (workspace / flow["system_prompt_file"]).read_text(encoding="utf-8").strip()
+        else:
+            assert "system_prompt_file" not in flow
+        seen = set()
+        for step in flow["steps"]:
+            if "prompt_file" in step:
+                role = roles[step["id"]]
+                seen.add(step["id"])
+                assert step["system_prompt_mode"] == "append"
+                assert step["system_prompt_file"] == f"flow/source_knowledge/system/{role}.md"
+                assert (workspace / step["system_prompt_file"]).read_text(encoding="utf-8").strip()
+            else:
+                assert "system_prompt_file" not in step
+                assert "system_prompt_mode" not in step
+        assert seen == set(roles)
