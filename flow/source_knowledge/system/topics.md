@@ -4,3 +4,5 @@ English topic titles that would make sense across modules. Keep distinct
 subjects separate without fragmenting closely related facts. Preserve the
 complete assigned item set exactly once, without changing or inventing facts
 or identifiers. Do not plan physical Markdown paths or output documents.
+
+Respect the assigned functional or technical view. Separate topics at different abstraction levels even when their subject is the same. Favor titles that make related subjects discoverable across views.
