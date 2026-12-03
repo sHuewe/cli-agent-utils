@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "items"
+  ],
+  "properties": {
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "category",
+          "topic",
+          "statement",
+          "evidence"
+        ],
+        "properties": {
+          "category": {
+            "enum": [
+              "architecture",
+              "behavior",
+              "interface",
+              "configuration",
+              "data",
+              "workflow",
+              "security",
+              "operations",
+              "constraint"
+            ]
+          },
+          "topic": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "statement": {
+            "type": "string",
+            "minLength": 12,
+            "maxLength": 1500
+          },
+          "evidence": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "start_line",
+                "end_line"
+              ],
+              "properties": {
+                "start_line": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "end_line": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "minItems": 1,
+            "maxItems": 8
+          }
+        }
+      },
+      "minItems": 0,
+      "maxItems": 40
+    }
+  }
+}

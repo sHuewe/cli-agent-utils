@@ -1,0 +1,18 @@
+version = 1
+exclude_paths = ["flow"]
+result = "steps.inventory.output"
+
+[retry]
+max_attempts = 3
+initial_delay_seconds = 1
+backoff_multiplier = 2
+max_delay_seconds = 10
+
+[[steps]]
+id = "inventory"
+output = "source-knowledge/state/a.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["inventory"]
+timeout_seconds = 600

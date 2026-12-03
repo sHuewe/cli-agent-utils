@@ -1,0 +1,72 @@
+version = 1
+system_prompt_file = "flow/source_knowledge/system/base.md"
+system_prompt_mode = "replace"
+exclude_paths = ["flow"]
+result = "steps.publish.output"
+
+[retry]
+max_attempts = 3
+initial_delay_seconds = 1
+backoff_multiplier = 2
+max_delay_seconds = 10
+
+[[steps]]
+id = "write_tasks"
+output = "source-knowledge/state/docs/write-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["write-tasks", "--mode", "docs"]
+timeout_seconds = 600
+
+[[steps]]
+id = "write"
+system_prompt_file = "flow/source_knowledge/system/write-docs.md"
+system_prompt_mode = "append"
+foreach = "steps.write_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/write_section.md"
+output_schema = "flow/source_knowledge/schemas/section.json"
+output = "source-knowledge/state/docs/drafts/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "read"
+response_format = "json"
+[steps.tool_policy]
+allowed_tools = ["os__read_file"]
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "review_tasks"
+output = "source-knowledge/state/docs/review-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["section-review", "--mode", "docs"]
+timeout_seconds = 600
+
+[[steps]]
+id = "review"
+system_prompt_file = "flow/source_knowledge/system/review-docs.md"
+system_prompt_mode = "append"
+foreach = "steps.review_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/review_section.md"
+output_schema = "flow/source_knowledge/schemas/section-review.json"
+output = "source-knowledge/state/docs/reviews/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "read"
+response_format = "json"
+[steps.tool_policy]
+allowed_tools = ["os__read_file"]
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "publish"
+output = "source-knowledge/state/docs/publish-result.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["publish", "--mode", "docs"]
+timeout_seconds = 600
