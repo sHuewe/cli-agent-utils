@@ -179,6 +179,17 @@ def excluded_dir(rel, name, cfg):
             or any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(rel + "/", p) for p in cfg["exclude"]))
 
 
+def valid_json_text(text):
+    """Recognize JSON without accepting nonstandard numeric constants."""
+    def reject_constant(value):
+        raise ValueError(f"Nonstandard JSON constant: {value}")
+    try:
+        json.loads(text, parse_constant=reject_constant)
+    except (ValueError, RecursionError):
+        return False
+    return True
+
+
 def decode_source(raw, rel, cfg):
     """Decode text strictly, using explicit rules or a deterministic fallback."""
     matches = {encoding for pattern, encoding in cfg["encodings"].items()
@@ -211,17 +222,35 @@ def decode_source(raw, rel, cfg):
     else:
         candidates = ("utf-8", "cp1252", "iso8859-1")
 
-    # Single-byte codecs can decode almost arbitrary bytes. Never accept NUL
-    # or other unexpected control characters as source text. This is a
-    # conservative heuristic, not a general binary file detector.
+    is_json = Path(rel).suffix.lower() == ".json"
+    # JSON Unicode encodings can be identified without a BOM from their
+    # leading ASCII syntax/whitespace and NUL distribution. Require a full
+    # successful parse before accepting this otherwise ambiguous decoding.
+    if is_json and not matches and not bom and b"\x00" in raw[:4]:
+        for encoding in ("utf-32-le", "utf-32-be", "utf-16-le", "utf-16-be"):
+            try:
+                text = raw.decode(encoding, errors="strict")
+            except UnicodeError:
+                continue
+            if valid_json_text(text):
+                return text, encoding
+
+    # Single-byte codecs can decode almost arbitrary bytes. Reject unexpected
+    # controls except where a strict JSON parse establishes that they are
+    # legitimate string contents (e.g. U+007F or C1 controls).
     for encoding in candidates:
         try:
             text = raw.decode(encoding, errors="strict")
         except UnicodeError:
             continue
-        if any(unicodedata.category(char) == "Cc" and char not in "\t\r\n\f"
-               for char in text):
-            raise ValueError(f"Selected source is binary or contains control characters: {rel}")
+        unexpected = next((char for char in text
+                           if unicodedata.category(char) == "Cc"
+                           and char not in "\t\r\n\f"), None)
+        if unexpected is not None and not (is_json and valid_json_text(text)):
+            raise ValueError(
+                f"Selected source is binary or contains control characters: {rel} "
+                f"(encoding {encoding}, first unexpected character U+{ord(unexpected):04X})"
+            )
         return text, encoding
     raise ValueError(f"Cannot decode selected source: {rel}; configure encodings explicitly.")
 
