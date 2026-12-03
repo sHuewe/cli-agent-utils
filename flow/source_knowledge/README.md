@@ -25,9 +25,8 @@ files, excludes known build/cache/generated directories, the pipeline itself
 (`flow/source_knowledge`) and its required `flow/okf/v4` helpers, and obvious
 secret filenames. Both infrastructure exclusions also apply when using include
 patterns or explicitly selecting a source root. Review scope explicitly; this is NOT a secret
-scanner. Do not send sensitive source to an unapproved model. Selected
-non-UTF-8, oversized files or long lines fail explicitly rather than being
-silently truncated. Use include/exclude patterns or split inputs. Symlinks and
+scanner. Do not send sensitive source to an unapproved model. Selected oversized files, long lines, undecodable text or unexpected
+control characters fail explicitly rather than being silently truncated. Use include/exclude patterns or split inputs. Symlinks and
 junctions are not traversed. Use one process per workspace.
 
 Run from the target workspace:
@@ -113,3 +112,25 @@ existing content-addressed mechanism selects new checkpoint keys because
 the schema, Python implementation and task prompts changed; no new system
 prompt invalidation behavior is introduced. Existing untouched managed
 publications are replaced normally; manually modified output remains protected.
+
+## Source encodings
+
+Source discovery decodes BOM-marked UTF-8/16/32, otherwise strict UTF-8,
+Windows-1252 and finally ISO-8859-1. Legacy Java properties files therefore
+need not be excluded. These single-byte encodings are ambiguous; automatic
+selection is a heuristic, not proof of the original encoding. Explicit rules
+in source-knowledge.json override the automatic fallback, for example:
+
+```json
+{"encodings": {"*.properties": "ISO-8859-1"}}
+```
+
+Rules use workspace-relative fnmatch patterns. Conflicting rules or BOMs
+fail explicitly. Supported codecs are UTF-8, UTF-16/32 (including explicit
+endianness), Windows-1252 and ISO-8859-1. No replacement-character decoding
+is used. NUL and unexpected control characters are rejected; this is not a
+universal binary detector. Original bytes are never changed. The inventory
+records the selected codec, hashes original bytes and writes UTF-8 analysis
+chunks with physical CR/LF line numbers. Encoding choices also enter module
+dependency fingerprints. Rerun Phase A after upgrading from inventory v1;
+existing downstream keys change with the implementation and inventory format.

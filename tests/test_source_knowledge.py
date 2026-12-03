@@ -279,3 +279,80 @@ def test_audience_views_and_cross_links(tmp_path,mode,layout):
 def test_demote_headings_preserves_code():
     body="### Heading\n\n~~~python\n### literal\n~~~\n\n#### Subheading"
     assert p.demote_headings(body)=="#### Heading\n\n~~~python\n### literal\n~~~\n\n##### Subheading"
+
+
+@pytest.mark.parametrize("encoding,expected", [
+    ("utf-8","utf-8"), ("utf-8-sig","utf-8-sig"),
+    ("utf-16","utf-16"), ("utf-32","utf-32"),
+    ("cp1252","cp1252"), ("iso8859-1","cp1252"),
+])
+def test_inventory_decodes_source_and_preserves_original_hash(tmp_path,encoding,expected):
+    rel="src/test/resources/mapping.properties"
+    path=tmp_path/rel
+    path.parent.mkdir(parents=True)
+    text="name=Grüße\r\ncity=Köln\r\n"
+    original=text.encode(encoding)
+    path.write_bytes(original)
+    a=p.inventory(tmp_path)
+    assert a["files"][rel]["encoding"]==expected
+    assert a["files"][rel]["sha256"]==p.digest(original)
+    assert a["files"][rel]["line_count"]==2
+    task=a["tasks"][0]
+    assert task["encoding"]==expected
+    assert (tmp_path/task["chunk"]).read_text(encoding="utf-8")=="1: name=Grüße\n2: city=Köln\n"
+    assert path.read_bytes()==original
+    write(tmp_path,p.STATE+"/a.json",a)
+    assert p.current_a(tmp_path)==a
+
+
+def test_multiple_legacy_properties_and_windows_punctuation(tmp_path):
+    for name,value in [("a","Grüße"),("b","Preis 10 € – gültig")]:
+        path=tmp_path/f"{name}.properties"
+        path.write_bytes(("value="+value).encode("cp1252"))
+    (tmp_path/"utf8.properties").write_text("value=Grüße",encoding="utf-8")
+    a=p.inventory(tmp_path)
+    assert len(a["files"])==3
+    assert a["files"]["a.properties"]["encoding"]=="cp1252"
+    assert a["files"]["b.properties"]["encoding"]=="cp1252"
+    assert a["files"]["utf8.properties"]["encoding"]=="utf-8"
+
+
+def test_explicit_encoding_rules_and_stale_inventory(tmp_path):
+    path=tmp_path/"mapping.properties"
+    path.write_bytes("name=Grüße".encode("latin-1"))
+    a=p.inventory(tmp_path)
+    write(tmp_path,p.STATE+"/a.json",a)
+    write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"ISO-8859-1"}})
+    with pytest.raises(ValueError,match="Source scope changed"):
+        p.current_a(tmp_path)
+    b=p.inventory(tmp_path)
+    assert b["files"]["mapping.properties"]["encoding"]=="iso8859-1"
+    assert a["tasks"][0]["key"]!=b["tasks"][0]["key"]
+    assert a["files"]["mapping.properties"]["sha256"]==b["files"]["mapping.properties"]["sha256"]
+
+
+@pytest.mark.parametrize("raw",[b"abc\x00def",b"abc\x01def",b"abc\x81def",b"\xff\xfe\x00"])
+def test_binary_or_invalid_bom_not_silently_decoded(tmp_path,raw):
+    (tmp_path/"data.properties").write_bytes(raw)
+    with pytest.raises(ValueError,match="binary|Cannot decode"):
+        p.inventory(tmp_path)
+
+
+def test_invalid_and_conflicting_encoding_rules(tmp_path):
+    (tmp_path/"a.properties").write_bytes(b"a=b")
+    write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"base64_codec"}})
+    with pytest.raises(ValueError,match="Unsupported encoding"):
+        p.inventory(tmp_path)
+    write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"cp1252","a.*":"latin-1"}})
+    with pytest.raises(ValueError,match="Conflicting encoding"):
+        p.inventory(tmp_path)
+    (tmp_path/"a.properties").write_bytes("a=b".encode("utf-16"))
+    write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"cp1252"}})
+    with pytest.raises(ValueError,match="contradicts BOM"):
+        p.inventory(tmp_path)
+
+
+def test_physical_line_numbers_preserved():
+    assert p.source_lines("a\u2028b\r\nc\rd\n")==["a\u2028b","c","d"]
+    assert p.source_lines("")==[]
+    assert p.source_lines("\n")==[""]

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import codecs
 from collections import defaultdict
 import fnmatch
 import hashlib
@@ -51,10 +52,13 @@ SKIP = {".git", ".svn", ".hg", ".venv", "venv", "node_modules", "__pycache__", "
         "source-knowledge", "okf-generated", "docs-generated", "okf-v4", "okf-batched",
         "okf-batched-generated-v3"}
 DEFAULT = {"source_roots": ["."], "exclude": [], "include": [], "module_depth": 2,
-           "dependency_mode": "module", "language": "en", "document_layout": "single"}
+           "dependency_mode": "module", "language": "en", "document_layout": "single",
+           "encodings": {}}
 MAX_FILE = 2_000_000
 MAX_CHUNK = 10_000
 MAX_LINES = 180
+SUPPORTED_ENCODINGS = {"utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be",
+                       "utf-32", "utf-32-le", "utf-32-be", "cp1252", "iso8859-1"}
 
 
 def encoded(value):
@@ -137,6 +141,21 @@ def config(workspace):
         raise ValueError("Invalid dependency_mode/document_layout.")
     if not isinstance(cfg["language"], str) or not 1 <= len(cfg["language"]) <= 40:
         raise ValueError("Invalid language.")
+    rules = cfg["encodings"]
+    if not isinstance(rules, dict):
+        raise ValueError("encodings must map file patterns to supported encodings.")
+    normalized_rules = {}
+    for pattern, encoding in rules.items():
+        if not isinstance(pattern, str) or not pattern.strip() or not isinstance(encoding, str):
+            raise ValueError("Invalid encoding rule.")
+        try:
+            canonical = codecs.lookup(encoding).name
+        except LookupError as exc:
+            raise ValueError(f"Unknown encoding for {pattern}: {encoding}") from exc
+        if canonical not in SUPPORTED_ENCODINGS:
+            raise ValueError(f"Unsupported encoding for {pattern}: {encoding}")
+        normalized_rules[pattern] = canonical
+    cfg["encodings"] = normalized_rules
     return cfg
 
 
@@ -158,6 +177,63 @@ def excluded_dir(rel, name, cfg):
             # Both directories are shipped as pipeline infrastructure, not source.
             or rel.casefold() in {"flow/source_knowledge", "flow/okf/v4"}
             or any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(rel + "/", p) for p in cfg["exclude"]))
+
+
+def decode_source(raw, rel, cfg):
+    """Decode text strictly, using explicit rules or a deterministic fallback."""
+    matches = {encoding for pattern, encoding in cfg["encodings"].items()
+               if fnmatch.fnmatchcase(rel, pattern)}
+    if len(matches) > 1:
+        raise ValueError(f"Conflicting encoding rules for: {rel}")
+
+    # UTF-32 LE starts with the UTF-16 LE marker. Check longer BOMs first.
+    bom = next((encoding for marker, encoding in (
+        (codecs.BOM_UTF32_LE, "utf-32"), (codecs.BOM_UTF32_BE, "utf-32"),
+        (codecs.BOM_UTF16_LE, "utf-16"), (codecs.BOM_UTF16_BE, "utf-16"),
+        (codecs.BOM_UTF8, "utf-8-sig"),
+    ) if raw.startswith(marker)), None)
+    if matches:
+        candidates = tuple(matches)
+        # Keep BOM-aware decoding for a compatible explicit encoding, and
+        # reject contradictions rather than accidentally decoding BOM bytes.
+        if bom:
+            requested = candidates[0]
+            compatible = {
+                "utf-8-sig": {"utf-8", "utf-8-sig"},
+                "utf-16": {"utf-16", "utf-16-le" if raw.startswith(codecs.BOM_UTF16_LE) else "utf-16-be"},
+                "utf-32": {"utf-32", "utf-32-le" if raw.startswith(codecs.BOM_UTF32_LE) else "utf-32-be"},
+            }
+            if requested not in compatible[bom]:
+                raise ValueError(f"Encoding rule contradicts BOM: {rel}")
+            candidates = (bom,)
+    elif bom:
+        candidates = (bom,)
+    else:
+        candidates = ("utf-8", "cp1252", "iso8859-1")
+
+    # Single-byte codecs can decode almost arbitrary bytes. Never accept NUL
+    # or other unexpected control characters as source text. This is a
+    # conservative heuristic, not a general binary file detector.
+    for encoding in candidates:
+        try:
+            text = raw.decode(encoding, errors="strict")
+        except UnicodeError:
+            continue
+        if any(unicodedata.category(char) == "Cc" and char not in "\t\r\n\f"
+               for char in text):
+            raise ValueError(f"Selected source is binary or contains control characters: {rel}")
+        return text, encoding
+    raise ValueError(f"Cannot decode selected source: {rel}; configure encodings explicitly.")
+
+
+def source_lines(text):
+    # Only physical CR/LF boundaries count towards source evidence line numbers.
+    if not text:
+        return []
+    lines = re.split(r"\r\n|\r|\n", text)
+    if lines[-1] == "":
+        lines.pop()
+    return lines
 
 
 def scan(workspace, cfg):
@@ -187,13 +263,8 @@ def scan(workspace, cfg):
                 raw = safe(workspace, rel).read_bytes()
                 if len(raw) > MAX_FILE:
                     raise ValueError(f"Selected source exceeds size limit: {rel}")
-                try:
-                    text = raw.decode("utf-8-sig")
-                except UnicodeError as exc:
-                    raise ValueError(f"Selected source is not UTF-8: {rel}") from exc
-                if "\x00" in text:
-                    raise ValueError(f"Selected source is binary: {rel}")
-                result[rel] = (digest(raw), text.splitlines())
+                text, encoding = decode_source(raw, rel, cfg)
+                result[rel] = (digest(raw), source_lines(text), encoding)
     if not result:
         raise ValueError("No selected source files.")
     return dict(sorted(result.items()))
@@ -226,23 +297,24 @@ def chunks(lines):
 def inventory(workspace):
     cfg = config(workspace)
     scanned = scan(workspace, cfg)
-    index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg)}
-             for p, (sha, lines) in scanned.items()}
+    index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg),
+                 "encoding": encoding}
+             for p, (sha, lines, encoding) in scanned.items()}
     dependencies = defaultdict(dict)
     for p, meta in index.items():
-        dependencies[meta["module"]][p] = meta["sha256"]
+        dependencies[meta["module"]][p] = {"sha256": meta["sha256"], "encoding": meta["encoding"]}
     # Top-level build/config files influence every module. Global mode is
     # conservative for repositories with unresolved cross-module dependencies.
-    global_hash = digest({p: m["sha256"] for p, m in index.items()
+    global_hash = digest({p: {"sha256": m["sha256"], "encoding": m["encoding"]} for p, m in index.items()
                           if cfg["dependency_mode"] == "global" or m["module"] == "."})
     tasks = []
     version = versions("prompts/extract.md", "schemas/items.json")
-    for p, (sha, lines) in scanned.items():
+    for p, (sha, lines, encoding) in scanned.items():
         for start, end, content in chunks(lines):
             text = "\n".join(f"{n}: {line}" for n, line in enumerate(content, start)) + "\n"
             raw = text.encode("utf-8")
             payload = {"path": p, "start": start, "end": end, "source_sha256": sha,
-                       "chunk_sha256": digest(raw), "module": module(p, cfg),
+                       "chunk_sha256": digest(raw), "encoding": encoding, "module": module(p, cfg),
                        "dependency_sha256": digest(dependencies[module(p, cfg)]),
                        "global_sha256": global_hash, "version": version}
             ident = key("scan", payload)
@@ -253,22 +325,23 @@ def inventory(workspace):
     previous = load(workspace, STATE + "/a.json").get("files", {}) if previous_path.exists() else {}
     changes = {"added": sorted(index.keys()-previous.keys()), "removed": sorted(previous.keys()-index.keys()),
                "modified": sorted(p for p in index.keys() & previous.keys() if index[p] != previous[p])}
-    return {"schema": "source.inventory.v1", "config": cfg, "files": index,
-            "fingerprint": digest({"files": index, "scope": {k: cfg[k] for k in ("source_roots","exclude","include","module_depth","dependency_mode")}}),
+    return {"schema": "source.inventory.v2", "config": cfg, "files": index,
+            "fingerprint": digest({"files": index, "scope": {k: cfg[k] for k in ("source_roots","exclude","include","module_depth","dependency_mode","encodings")}}),
             "changes": changes, "tasks": tasks}
 
 
 def current_a(workspace):
     a = load(workspace, STATE + "/a.json")
     cfg = config(workspace)
-    if a["schema"] != "source.inventory.v1":
-        raise ValueError("Unsupported inventory.")
-    scope = ("source_roots", "exclude", "include", "module_depth", "dependency_mode")
+    if a["schema"] != "source.inventory.v2":
+        raise ValueError("Unsupported inventory; rerun Phase A.")
+    scope = ("source_roots", "exclude", "include", "module_depth", "dependency_mode", "encodings")
     if any(a["config"][k] != cfg[k] for k in scope):
         raise ValueError("Source scope changed; rerun Phase A.")
     scanned = scan(workspace, cfg)
-    index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg)}
-             for p, (sha, lines) in scanned.items()}
+    index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg),
+                 "encoding": encoding}
+             for p, (sha, lines, encoding) in scanned.items()}
     if index != a["files"]:
         raise ValueError("Sources changed since Phase A; rerun Phase A.")
     # Reconstruct the expected task bindings and verify chunk bytes as well.
