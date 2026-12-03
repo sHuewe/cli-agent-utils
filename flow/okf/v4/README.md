@@ -293,3 +293,28 @@ are not guessed or silently corrected: these reviews are regenerated.
 Legacy metadata is retained where representable without loss as JSON.
 The migration only covers quality reviews; old merge and final-repair proposals
 from later stages must be regenerated with their new schema if present.
+
+### Windows publication errors and resuming at apply_merges
+
+Snapshot publication, rollback and staging/backup cleanup retry Windows
+access denied / sharing / lock violations (WinError 5, 32, 33) with bounded
+backoff of up to 30 seconds of sleep per operation. Other errors fail
+immediately. A failed rollback preserves the old snapshot in its backup
+directory; persistent access errors still need filesystem diagnosis.
+
+If B has already completed merge_review but apply_merges failed, stop any
+running flow and generate the continuation from the current canonical flow:
+
+```powershell
+python flow/okf/v4/prepare_resume_b.py
+cli-agent-flow run flow/okf/v4/phase-b-from-merge.toml --workspace .
+```
+
+Use the same model and other CLI arguments as before. This continuation starts
+at apply_merges and runs all remaining B steps through complete_b. It requires
+the existing checked B-draft tree, merge-candidates.json and all corresponding
+merge decisions. It does not rerun or validate the omitted LLM checkpoints;
+apply_merges still checks the B-draft, recomputes and compares candidate groups,
+validates every merge decision and preserves exact source Knowledge Item
+coverage. If upstream inputs or decisions have changed, run the full flow
+instead. Delete and regenerate the generated TOML if the canonical flow changes.

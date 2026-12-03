@@ -13,6 +13,7 @@ import posixpath
 import re
 import shutil
 import tempfile
+import time
 from typing import Any
 
 import yaml
@@ -30,6 +31,32 @@ def sha(data: bytes) -> str:
 
 def encode(value: dict) -> bytes:
     return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
+
+
+# Only retry Windows access/sharing/lock violations. The sum of the
+# backoff delays is 30 seconds per filesystem operation; other errors
+# (including POSIX permission errors) fail immediately.
+_WINDOWS_RETRY_DELAYS = (0.25, 0.5, 1, 2, 4, 4, 4, 4, 4, 4, 2.25)
+
+
+def _retry_windows_access(operation, *args) -> None:
+    for delay in (*_WINDOWS_RETRY_DELAYS, None):
+        try:
+            operation(*args)
+            return
+        except OSError as exc:
+            if delay is None or getattr(exc, "winerror", None) not in (5, 32, 33):
+                raise
+            time.sleep(delay)
+
+
+def _remove_snapshot_tree(path: Path) -> None:
+    # A previous rmtree attempt may already have removed part of the tree.
+    def remove_remaining() -> None:
+        if path.exists():
+            shutil.rmtree(path)
+
+    _retry_windows_access(remove_remaining)
 
 
 def snapshot(
@@ -85,18 +112,29 @@ def snapshot(
             raise ValueError("Generated tree is incomplete.")
         prior = root.exists()
         if prior:
-            os.replace(root, backup)
+            _retry_windows_access(os.replace, root, backup)
         try:
-            os.replace(staging, root)
-        except BaseException:
+            _retry_windows_access(os.replace, staging, root)
+        except BaseException as publish_error:
             if prior:
-                os.replace(backup, root)
+                try:
+                    _retry_windows_access(os.replace, backup, root)
+                except BaseException as rollback_error:
+                    publish_error.add_note(
+                        f"Rollback failed; previous snapshot remains at {backup}: "
+                        f"{rollback_error!r}"
+                    )
             raise
         if prior:
-            shutil.rmtree(backup)
-    finally:
-        if staging.exists():
-            shutil.rmtree(staging)
+            _remove_snapshot_tree(backup)
+    except BaseException as exc:
+        # Never replace the original publication/rollback error with a
+        # secondary cleanup failure. Leave any unremovable data for inspection.
+        try:
+            _remove_snapshot_tree(staging)
+        except OSError as cleanup_error:
+            exc.add_note(f"Staging cleanup failed at {staging}: {cleanup_error!r}")
+        raise
 
 
 def inventory_tasks(catalog: dict, root: str) -> dict:
