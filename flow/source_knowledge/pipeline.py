@@ -135,7 +135,8 @@ def selected(rel, cfg):
 
 def excluded_dir(rel, name, cfg):
     return (name.casefold() in SKIP or name.startswith(".phase-b-")
-            or rel == "flow/source_knowledge"
+            # Both directories are shipped as pipeline infrastructure, not source.
+            or rel.casefold() in {"flow/source_knowledge", "flow/okf/v4"}
             or any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(rel + "/", p) for p in cfg["exclude"]))
 
 

@@ -144,3 +144,29 @@ def test_system_prompt_roles_are_scoped_to_model_steps():
                 assert "system_prompt_file" not in step
                 assert "system_prompt_mode" not in step
         assert seen == set(roles)
+
+
+@pytest.mark.parametrize("include", [[], ["**/*.py", "**/*.md"]])
+def test_inventory_excludes_pipeline_and_required_helpers(tmp_path, include):
+    write(tmp_path, "src/app.py", "def app(): return True\n")
+    write(tmp_path, "flow/source_knowledge/pipeline.py", "def internal(): pass\n")
+    write(tmp_path, "flow/source_knowledge/system/base.md", "Internal instructions\n")
+    write(tmp_path, "flow/okf/v4/refine_b.py", "def snapshot(): pass\n")
+    write(tmp_path, "flow/okf/v4/migrate_v3.py", "def migrate(): pass\n")
+    write(tmp_path, "flow/okf/v4/prompts/review.md", "Internal prompt\n")
+    write(tmp_path, "flow/application.py", "def application(): pass\n")
+    write(tmp_path, p.CONFIG, {"include": include})
+    result = p.inventory(tmp_path)
+    assert set(result["files"]) == {"src/app.py", "flow/application.py"}
+    assert {task["path"] for task in result["tasks"]} == set(result["files"])
+
+
+@pytest.mark.parametrize("root", [
+    "flow/source_knowledge", "flow/source_knowledge/system",
+    "flow/okf/v4", "flow/okf/v4/prompts",
+])
+def test_explicit_source_root_cannot_select_pipeline_infrastructure(tmp_path, root):
+    write(tmp_path, root + "/source.py", "def internal(): pass\n")
+    write(tmp_path, p.CONFIG, {"source_roots": [root]})
+    with pytest.raises(ValueError, match="Source root is excluded"):
+        p.inventory(tmp_path)

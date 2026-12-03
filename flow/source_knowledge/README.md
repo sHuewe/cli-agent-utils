@@ -22,7 +22,9 @@ Optional workspace-root source-knowledge.json:
 ```
 Default source discovery includes common source, build, config and Markdown
 files, excludes known build/cache/generated directories, the pipeline itself
-and obvious secret filenames. Review scope explicitly; this is NOT a secret
+(`flow/source_knowledge`) and its required `flow/okf/v4` helpers, and obvious
+secret filenames. Both infrastructure exclusions also apply when using include
+patterns or explicitly selecting a source root. Review scope explicitly; this is NOT a secret
 scanner. Do not send sensitive source to an unapproved model. Selected
 non-UTF-8, oversized files or long lines fail explicitly rather than being
 silently truncated. Use include/exclude patterns or split inputs. Symlinks and
