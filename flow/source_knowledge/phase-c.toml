@@ -1,0 +1,42 @@
+version = 1
+exclude_paths = ["flow"]
+result = "steps.registry.output"
+
+[retry]
+max_attempts = 3
+initial_delay_seconds = 1
+backoff_multiplier = 2
+max_delay_seconds = 10
+
+[[steps]]
+id = "topic_tasks"
+output = "source-knowledge/state/topic-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["topic-tasks"]
+timeout_seconds = 600
+
+[[steps]]
+id = "group"
+foreach = "steps.topic_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/group_topics.md"
+output_schema = "flow/source_knowledge/schemas/topics.json"
+output = "source-knowledge/state/topic-reviews/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "read"
+response_format = "json"
+[steps.tool_policy]
+allowed_tools = ["os__read_file"]
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "registry"
+output = "source-knowledge/state/topics.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["registry"]
+timeout_seconds = 600

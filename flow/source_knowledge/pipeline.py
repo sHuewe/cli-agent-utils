@@ -1,0 +1,583 @@
+"""Shared source knowledge pipeline. All publication and identifiers are Python-owned."""
+from __future__ import annotations
+
+import argparse
+from collections import defaultdict
+import fnmatch
+import hashlib
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import posixpath
+import re
+import stat
+import sys
+import tempfile
+import unicodedata
+
+# Reuse the hardened OKF v4 publication/Windows retry implementation.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "okf" / "v4"))
+from refine_b import snapshot
+
+STATE = "source-knowledge/state"
+CONFIG = "source-knowledge.json"
+ROOT = Path(__file__).resolve().parent
+CATEGORIES = ("architecture", "behavior", "interface", "configuration", "data",
+              "workflow", "security", "operations", "constraint")
+SUFFIXES = set(".py .java .kt .kts .go .rs .c .h .cpp .hpp .cs .js .jsx .ts .tsx .vue .svelte .rb .php .swift .scala .sh .ps1 .bat .cmd .sql .proto .graphql .yaml .yml .toml .json .xml .properties .ini .conf .cfg .md .rst .gradle .tf .html .css .scss .dart .lua .r .ex .exs .erl .fs .vb .groovy".split())
+NAMES = {"dockerfile", "makefile", "gemfile", "rakefile", "jenkinsfile", "procfile", "cmakelists.txt", "requirements.txt", "readme", "license"}
+SKIP = {".git", ".svn", ".hg", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache",
+        ".mypy_cache", ".ruff_cache", ".idea", ".vscode", "target", "dist", "build", "coverage",
+        "source-knowledge", "okf-generated", "docs-generated", "okf-v4", "okf-batched",
+        "okf-batched-generated-v3"}
+DEFAULT = {"source_roots": ["."], "exclude": [], "include": [], "module_depth": 2,
+           "dependency_mode": "module", "language": "en", "document_layout": "single"}
+MAX_FILE = 2_000_000
+MAX_CHUNK = 10_000
+MAX_LINES = 180
+
+
+def encoded(value):
+    return (json.dumps(value, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+
+def digest(value):
+    return hashlib.sha256(value if isinstance(value, bytes) else encoded(value)).hexdigest()
+
+
+def key(label, value):
+    return label + "--" + digest(value)[:24]
+
+
+def slug(label):
+    text = unicodedata.normalize("NFKD", label).encode("ascii", "ignore").decode().lower()
+    text = re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:65].rstrip("-")
+    return text or "topic"
+
+
+def normalized(label):
+    return " ".join(unicodedata.normalize("NFKC", label).casefold().split())
+
+
+def unsafe(st):
+    return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
+
+
+def safe(workspace, rel, *, missing=False):
+    if (not isinstance(rel, str) or not rel or "\\" in rel or PureWindowsPath(rel).drive
+            or any(p in ("", ".", "..") for p in rel.split("/"))):
+        raise ValueError(f"Unsafe workspace path: {rel!r}")
+    path = workspace
+    for part in rel.split("/"):
+        path = path / part
+        try:
+            st = path.lstat()
+        except FileNotFoundError:
+            if not missing:
+                raise
+            continue
+        if unsafe(st):
+            raise ValueError(f"Symlink/reparse point: {path}")
+    return path
+
+
+def load(workspace, rel):
+    return json.loads(safe(workspace, rel).read_text(encoding="utf-8"))
+
+
+def put_immutable(workspace, rel, data):
+    path = safe(workspace, rel, missing=True)
+    if path.exists():
+        if path.read_bytes() != data:
+            raise ValueError(f"Content-addressed artifact differs: {rel}")
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".knowledge-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+
+
+def config(workspace):
+    path = safe(workspace, CONFIG, missing=True)
+    user = load(workspace, CONFIG) if path.exists() else {}
+    if not isinstance(user, dict) or set(user) - DEFAULT.keys():
+        raise ValueError("Unknown source-knowledge config fields.")
+    cfg = {**DEFAULT, **user}
+    for field in ("source_roots", "exclude", "include"):
+        if not isinstance(cfg[field], list) or any(not isinstance(x, str) or not x for x in cfg[field]):
+            raise ValueError(f"Invalid config list: {field}")
+    if not cfg["source_roots"] or type(cfg["module_depth"]) is not int or not 1 <= cfg["module_depth"] <= 8:
+        raise ValueError("Invalid source roots/module_depth.")
+    if cfg["dependency_mode"] not in ("module", "global") or cfg["document_layout"] not in ("single", "multi"):
+        raise ValueError("Invalid dependency_mode/document_layout.")
+    if not isinstance(cfg["language"], str) or not 1 <= len(cfg["language"]) <= 40:
+        raise ValueError("Invalid language.")
+    return cfg
+
+
+def selected(rel, cfg):
+    name = Path(rel).name.lower()
+    if name.startswith(".env") or name in {"credentials.json", "secrets.json", CONFIG}:
+        return False
+    if name.endswith((".key", ".pem", ".p12", ".pfx", ".lock")) or name in {"package-lock.json", "pnpm-lock.yaml"}:
+        return False
+    if any(fnmatch.fnmatchcase(rel, pattern) for pattern in cfg["exclude"]):
+        return False
+    if cfg["include"]:
+        return any(fnmatch.fnmatchcase(rel, pattern) for pattern in cfg["include"])
+    return Path(rel).suffix.lower() in SUFFIXES or name in NAMES or name.startswith("dockerfile.")
+
+
+def excluded_dir(rel, name, cfg):
+    return (name.casefold() in SKIP or name.startswith(".phase-b-")
+            or rel == "flow/source_knowledge"
+            or any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(rel + "/", p) for p in cfg["exclude"]))
+
+
+def scan(workspace, cfg):
+    result = {}
+    for entry in cfg["source_roots"]:
+        start = workspace if entry == "." else safe(workspace, entry)
+        if not start.is_dir():
+            raise ValueError(f"Source root must be a directory: {entry}")
+        if entry != "." and any(excluded_dir("/".join(entry.split("/")[:i+1]), part, cfg)
+                                for i, part in enumerate(entry.split("/"))):
+            raise ValueError(f"Source root is excluded: {entry}")
+        for folder, dirs, names in os.walk(start, followlinks=False):
+            here = Path(folder)
+            dirs[:] = sorted(n for n in dirs if not excluded_dir(
+                (here/n).relative_to(workspace).as_posix(), n, cfg)
+                and not unsafe((here/n).lstat()))
+            for name in sorted(names):
+                path = here / name
+                rel = path.relative_to(workspace).as_posix()
+                if rel in result or not selected(rel, cfg):
+                    continue
+                st = path.lstat()
+                if unsafe(st) or not stat.S_ISREG(st.st_mode):
+                    raise ValueError(f"Selected source is not a regular file: {rel}")
+                if st.st_size > MAX_FILE:
+                    raise ValueError(f"Selected source exceeds {MAX_FILE} bytes: {rel}; exclude explicitly or split.")
+                raw = safe(workspace, rel).read_bytes()
+                if len(raw) > MAX_FILE:
+                    raise ValueError(f"Selected source exceeds size limit: {rel}")
+                try:
+                    text = raw.decode("utf-8-sig")
+                except UnicodeError as exc:
+                    raise ValueError(f"Selected source is not UTF-8: {rel}") from exc
+                if "\x00" in text:
+                    raise ValueError(f"Selected source is binary: {rel}")
+                result[rel] = (digest(raw), text.splitlines())
+    if not result:
+        raise ValueError("No selected source files.")
+    return dict(sorted(result.items()))
+
+
+def module(path, cfg):
+    parts = path.split("/")
+    return "/".join(parts[:-1][:cfg["module_depth"]]) or "."
+
+
+def versions(*names):
+    paths = [ROOT / "pipeline.py", *(ROOT / name for name in names)]
+    return {p.relative_to(ROOT).as_posix(): digest(p.read_bytes()) for p in paths}
+
+
+def chunks(lines):
+    start, size, batch = 1, 0, []
+    for n, line in enumerate(lines, 1):
+        if len(line) > MAX_CHUNK:
+            raise ValueError(f"Source line {n} exceeds chunk limit; split/exclude explicitly.")
+        if batch and (len(batch) == MAX_LINES or size + len(line) + 10 > MAX_CHUNK):
+            yield start, n-1, batch
+            start, size, batch = n, 0, []
+        batch.append(line)
+        size += len(line) + 10
+    if batch:
+        yield start, start + len(batch)-1, batch
+
+
+def inventory(workspace):
+    cfg = config(workspace)
+    scanned = scan(workspace, cfg)
+    index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg)}
+             for p, (sha, lines) in scanned.items()}
+    dependencies = defaultdict(dict)
+    for p, meta in index.items():
+        dependencies[meta["module"]][p] = meta["sha256"]
+    # Top-level build/config files influence every module. Global mode is
+    # conservative for repositories with unresolved cross-module dependencies.
+    global_hash = digest({p: m["sha256"] for p, m in index.items()
+                          if cfg["dependency_mode"] == "global" or m["module"] == "."})
+    tasks = []
+    version = versions("prompts/extract.md", "schemas/items.json")
+    for p, (sha, lines) in scanned.items():
+        for start, end, content in chunks(lines):
+            text = "\n".join(f"{n}: {line}" for n, line in enumerate(content, start)) + "\n"
+            raw = text.encode("utf-8")
+            payload = {"path": p, "start": start, "end": end, "source_sha256": sha,
+                       "chunk_sha256": digest(raw), "module": module(p, cfg),
+                       "dependency_sha256": digest(dependencies[module(p, cfg)]),
+                       "global_sha256": global_hash, "version": version}
+            ident = key("scan", payload)
+            rel = f"{STATE}/chunks/{ident}.txt"
+            put_immutable(workspace, rel, raw)
+            tasks.append({**payload, "key": ident, "chunk": rel})
+    previous_path = safe(workspace, STATE + "/a.json", missing=True)
+    previous = load(workspace, STATE + "/a.json").get("files", {}) if previous_path.exists() else {}
+    changes = {"added": sorted(index.keys()-previous.keys()), "removed": sorted(previous.keys()-index.keys()),
+               "modified": sorted(p for p in index.keys() & previous.keys() if index[p] != previous[p])}
+    return {"schema": "source.inventory.v1", "config": cfg, "files": index,
+            "fingerprint": digest({"files": index, "scope": {k: cfg[k] for k in ("source_roots","exclude","include","module_depth","dependency_mode")}}),
+            "changes": changes, "tasks": tasks}
+
+
+def current_a(workspace):
+    a = load(workspace, STATE + "/a.json")
+    cfg = config(workspace)
+    if a["schema"] != "source.inventory.v1":
+        raise ValueError("Unsupported inventory.")
+    scope = ("source_roots", "exclude", "include", "module_depth", "dependency_mode")
+    if any(a["config"][k] != cfg[k] for k in scope):
+        raise ValueError("Source scope changed; rerun Phase A.")
+    scanned = scan(workspace, cfg)
+    index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg)}
+             for p, (sha, lines) in scanned.items()}
+    if index != a["files"]:
+        raise ValueError("Sources changed since Phase A; rerun Phase A.")
+    # Reconstruct the expected task bindings and verify chunk bytes as well.
+    expected = inventory(workspace)
+    if a["tasks"] != expected["tasks"] or a["fingerprint"] != expected["fingerprint"]:
+        raise ValueError("Inventory task bindings are stale; rerun Phase A.")
+    return a
+
+
+def bounded(value, lo, hi, name):
+    if not isinstance(value, str) or not lo <= len(value.strip()) <= hi:
+        raise ValueError(f"Invalid {name}.")
+    return value.strip()
+
+
+def item_rows(value, task):
+    if not isinstance(value, dict) or set(value) != {"items"} or not isinstance(value["items"], list) or len(value["items"]) > 40:
+        raise ValueError("Invalid extraction items.")
+    rows, seen = [], set()
+    for item in value["items"]:
+        if not isinstance(item, dict) or set(item) != {"category","topic","statement","evidence"}:
+            raise ValueError("Invalid knowledge item fields.")
+        category = item["category"]
+        if category not in CATEGORIES:
+            raise ValueError("Invalid knowledge category.")
+        topic = bounded(item["topic"], 2, 120, "topic")
+        statement = bounded(item["statement"], 12, 1500, "statement")
+        evidence = item["evidence"]
+        if not isinstance(evidence, list) or not 1 <= len(evidence) <= 8:
+            raise ValueError("Invalid evidence count.")
+        ranges = []
+        for span in evidence:
+            if (not isinstance(span, dict) or set(span) != {"start_line","end_line"}
+                    or type(span["start_line"]) is not int or type(span["end_line"]) is not int
+                    or not task["start"] <= span["start_line"] <= span["end_line"] <= task["end"]):
+                raise ValueError(f"Evidence outside source chunk: {task['path']}")
+            ranges.append({"path": task["path"], "sha256": task["source_sha256"], **span})
+        ident = key("ki", [task["path"], category, normalized(statement)])
+        if ident in seen:
+            raise ValueError("Duplicate knowledge item in extraction.")
+        seen.add(ident)
+        rows.append({"id": ident, "category": category, "topic": topic, "statement": statement,
+                     "evidence": sorted(ranges, key=lambda x:(x["start_line"], x["end_line"]))})
+    return rows
+
+
+def artifact(workspace, stage, ident, payload):
+    rel = f"{STATE}/payloads/{stage}/{ident}.json"
+    put_immutable(workspace, rel, encoded(payload))
+    return rel
+
+
+def extraction_review_tasks(workspace, a):
+    tasks = []
+    version = versions("prompts/review_items.md", "schemas/items-review.json")
+    for task in a["tasks"]:
+        proposal = load(workspace, f"{STATE}/extractions/{task['key']}.json")
+        item_rows(proposal, task)
+        ident = key("review", [task, proposal, version])
+        tasks.append({"key":ident, "path":task["path"], "start":task["start"], "end":task["end"],
+                      "chunk":task["chunk"], "proposal":f"{STATE}/extractions/{task['key']}.json",
+                      "scan_key":task["key"]})
+    return {"tasks": tasks}
+
+
+def collect(workspace, a):
+    reviewed = extraction_review_tasks(workspace, a)
+    source_tasks = {t["key"]:t for t in a["tasks"]}
+    items = {}
+    for task in reviewed["tasks"]:
+        result = load(workspace, f"{STATE}/extraction-reviews/{task['key']}.json")
+        if not isinstance(result, dict) or set(result) != {"status","items"} or result["status"] != "ok":
+            raise ValueError(f"Unresolved extraction review: {task['key']}")
+        for row in item_rows({"items":result["items"]}, source_tasks[task["scan_key"]]):
+            old = items.get(row["id"])
+            if old:
+                if normalized(old["topic"]) != normalized(row["topic"]):
+                    raise ValueError("Inconsistent topic for duplicate source claim.")
+                spans = {encoded(e): e for e in old["evidence"] + row["evidence"]}
+                old["evidence"] = [spans[k] for k in sorted(spans)]
+            else:
+                items[row["id"]] = row
+    if not items:
+        raise ValueError("No verified source Knowledge Items.")
+    result = {"schema":"source.knowledge.v1", "source":a["fingerprint"], "items":sorted(items.values(),key=lambda i:i["id"])}
+    result["fingerprint"] = digest(result)
+    return result
+
+
+def topic_tasks(workspace, knowledge):
+    groups = defaultdict(list)
+    # Stable bounded batches by source path/category and hash bucket; topics
+    # from different batches are subsequently reconciled by normalized title.
+    for item in knowledge["items"]:
+        groups[(item["category"], item["evidence"][0]["path"], item["id"][-1])].append(item)
+    tasks = []
+    version = versions("prompts/group_topics.md", "schemas/topics.json")
+    for (category, path, bucket), items in sorted(groups.items()):
+        for offset in range(0, len(items), 24):
+            part = items[offset:offset+24]
+            ident = key("topics", [category,path,bucket,part,version])
+            payload = {"category":category,"items":part}
+            tasks.append({"key":ident,"category":category,"payload":artifact(workspace,"topics",ident,payload),
+                          "item_ids":[i["id"] for i in part]})
+    return {"tasks":tasks}
+
+
+def registry(workspace, knowledge):
+    by_id = {i["id"]:i for i in knowledge["items"]}
+    grouped = {}
+    for task in topic_tasks(workspace,knowledge)["tasks"]:
+        result = load(workspace,f"{STATE}/topic-reviews/{task['key']}.json")
+        if not isinstance(result,dict) or set(result)!={"groups"} or not isinstance(result["groups"],list):
+            raise ValueError("Invalid topic proposal.")
+        assigned = []
+        for group in result["groups"]:
+            if not isinstance(group,dict) or set(group)!={"title","item_ids"} or not isinstance(group["item_ids"],list) or not group["item_ids"]:
+                raise ValueError("Invalid topic group.")
+            title = bounded(group["title"],2,120,"topic title")
+            ids = group["item_ids"]
+            if any(not isinstance(i,str) or i not in task["item_ids"] for i in ids):
+                raise ValueError("Unknown topic Knowledge Item ID.")
+            assigned.extend(ids)
+            ident = key("topic", [task["category"],normalized(title)])
+            topic = grouped.setdefault(ident, {"id":ident,"title":title,"category":task["category"],"item_ids":[]})
+            topic["item_ids"].extend(ids)
+        if len(assigned)!=len(set(assigned)) or set(assigned)!=set(task["item_ids"]):
+            raise ValueError("Topic groups must partition all supplied Knowledge Items.")
+    topics = sorted(grouped.values(),key=lambda t:(t["category"],t["id"]))
+    paths = {t["id"]:{e["path"] for i in t["item_ids"] for e in by_id[i]["evidence"]} for t in topics}
+    for t in topics:
+        t["item_ids"].sort()
+        # Bounded deterministic source-overlap relationships.
+        scores = [(len(paths[t["id"]] & paths[other["id"]]),other["id"]) for other in topics if other["id"]!=t["id"]]
+        t["related"] = [ident for score,ident in sorted(scores,key=lambda x:(-x[0],x[1])) if score][:8]
+    result = {"schema":"source.topics.v1","source":knowledge["source"],"knowledge":knowledge["fingerprint"],"topics":topics}
+    result["fingerprint"] = digest(result)
+    return result
+
+
+def checked_knowledge(workspace):
+    a = current_a(workspace)
+    stored = load(workspace,STATE+"/knowledge.json")
+    if stored != collect(workspace,a):
+        raise ValueError("Knowledge registry is stale; rerun Phase B.")
+    return a,stored
+
+
+def checked_registry(workspace):
+    a,k = checked_knowledge(workspace)
+    stored = load(workspace,STATE+"/topics.json")
+    if stored != registry(workspace,k):
+        raise ValueError("Topic registry is stale; rerun Phase C.")
+    return a,k,stored
+
+
+def plan(workspace, mode, knowledge, topics):
+    cfg = config(workspace)
+    by_id = {i["id"]:i for i in knowledge["items"]}
+    tasks = []
+    version = versions("prompts/write_section.md","schemas/section.json")
+    for topic in topics["topics"]:
+        # Bounded generation: docs can contain many sections but only one
+        # physical document by default; OKF has one file per bounded concept.
+        limit = 12 if mode=="okf" else 24
+        ids = topic["item_ids"]
+        for offset in range(0,len(ids),limit):
+            part = [by_id[i] for i in ids[offset:offset+limit]]
+            number = offset//limit+1
+            title = topic["title"] + (f" ({number})" if len(ids)>limit else "")
+            identity = key("section",[mode,topic["id"],number])
+            path = (f"{topic['category']}/{slug(topic['title'])}-{topic['id'][-12:]}" +
+                    (f"-{number}" if number>1 else "")+".md") if mode=="okf" else (
+                    "documentation.md" if cfg["document_layout"]=="single" else topic["category"]+".md")
+            payload = {"mode":mode,"language":cfg["language"],"title":title,"category":topic["category"],"items":part}
+            ident = key("write",[identity,payload,version])
+            tasks.append({"key":ident,"id":identity,"topic":topic["id"],"title":title,"category":topic["category"],
+                          "path":path,"payload":artifact(workspace,"sections",ident,payload),
+                          "item_ids":[i["id"] for i in part]})
+    return {"schema":"source.plan.v1","mode":mode,"registry":topics["fingerprint"],
+            "language":cfg["language"],"layout":cfg["document_layout"] if mode=="docs" else "concepts","tasks":tasks}
+
+
+def validate_section(result,task,review=False):
+    expected = {"body","covered_item_ids"} | ({"status"} if review else set())
+    if not isinstance(result,dict) or set(result)!=expected or (review and result["status"]!="ok"):
+        raise ValueError(f"Unresolved section: {task['id']}")
+    body = bounded(result["body"],20,100_000,"section body")
+    if body.startswith("---") or re.search(r"(?m)^#{1,2}\s",body) or "\x00" in body:
+        raise ValueError("Body must omit YAML and level 1/2 headings.")
+    if re.search(r"\]\s*\(|<\s*(?:a|img|script|iframe)\b",body,re.I):
+        raise ValueError("Generated links/HTML not permitted; publisher creates references.")
+    ids = result["covered_item_ids"]
+    if not isinstance(ids,list) or any(not isinstance(x,str) for x in ids) or len(ids)!=len(set(ids)) or set(ids)!=set(task["item_ids"]):
+        raise ValueError("Section does not account for all assigned Knowledge Items.")
+    return body
+
+
+def section_review_tasks(workspace, mode, planned):
+    tasks=[]
+    version = versions("prompts/review_section.md","schemas/section-review.json")
+    for task in planned["tasks"]:
+        rel=f"{STATE}/{mode}/drafts/{task['key']}.json"
+        draft=load(workspace,rel)
+        validate_section(draft,task)
+        ident=key("section-review",[task,draft,version])
+        tasks.append({**task,"draft":rel,"write_key":task["key"],"key":ident})
+    return {"tasks":tasks}
+
+
+def label(text):
+    return text.replace("\\","\\\\").replace("[","\\[").replace("]","\\]").replace("\n"," ")
+
+
+def source_refs(items):
+    refs={(e["path"],e["start_line"],e["end_line"]) for i in items for e in i["evidence"]}
+    return "\n".join(f"- {p.replace(chr(96), chr(39))}:{start}–{end}" for p,start,end in sorted(refs))
+
+
+def publish(workspace,mode,knowledge,topics,planned):
+    by_id={i["id"]:i for i in knowledge["items"]}
+    reviewed=section_review_tasks(workspace,mode,planned)
+    sections=[]
+    for task in reviewed["tasks"]:
+        result=load(workspace,f"{STATE}/{mode}/reviews/{task['key']}.json")
+        body=validate_section(result,task,review=True)
+        refs=source_refs([by_id[i] for i in task["item_ids"]])
+        sections.append((task,body,refs))
+    files={}
+    if mode=="okf":
+        by_topic=defaultdict(list)
+        categories=defaultdict(list)
+        for task,body,refs in sections:
+            by_topic[task["topic"]].append(task)
+            categories[task["category"]].append(task)
+        related={t["id"]:t["related"] for t in topics["topics"]}
+        for task,body,refs in sections:
+            links=[]
+            for ident in related[task["topic"]]:
+                if by_topic[ident]:
+                    other=by_topic[ident][0]
+                    links.append(f"- [{label(other['title'])}]({posixpath.relpath(other['path'],posixpath.dirname(task['path']))})")
+            title=task["title"]
+            raw="---\ntype: concept\ntitle: "+json.dumps(title,ensure_ascii=False)+"\n---\n# "+title+"\n\n"+body+"\n\n## Source references\n\n"+refs+"\n"
+            if links:
+                raw+="\n## Related concepts\n\n"+"\n".join(links)+"\n"
+            if task["path"] in files:
+                raise ValueError("Concept path collision.")
+            files[task["path"]]=raw.encode("utf-8")
+        files["index.md"]=("# Source knowledge\n\n"+"\n".join(f"- [{c}]({c}/index.md)" for c in sorted(categories))+"\n").encode()
+        for c, tasks in categories.items():
+            files[c+"/index.md"]=("# "+c.title()+"\n\n"+"\n".join(f"- [{label(t['title'])}]({posixpath.basename(t['path'])})" for t in tasks)+"\n").encode("utf-8")
+    else:
+        documents=defaultdict(list)
+        for task,body,refs in sections:
+            documents[task["path"]].append((task,body,refs))
+        for path,parts in documents.items():
+            title="Software documentation" if path=="documentation.md" else path.removesuffix(".md").title()
+            toc=["# "+title,"\n## Contents\n"]
+            bodies=[]
+            for task,body,refs in parts:
+                anchor=task["id"]
+                toc.append(f"- [{label(task['title'])}](#{anchor})")
+                bodies.append(f'<a id="{anchor}"></a>\n## {task["title"]}\n\n{body}\n\n### Source references\n\n{refs}')
+            files[path]=("\n".join(toc)+"\n\n"+"\n\n".join(bodies)+"\n").encode("utf-8")
+        if len(documents)>1 or planned["layout"]=="multi":
+            files["index.md"]=("# Software documentation\n\n"+"\n".join(f"- [{p.removesuffix('.md').title()}]({p})" for p in sorted(documents))+"\n").encode()
+    manifest={"schema":"source.publication.v1","mode":mode,"plan":digest(planned),"files":{p:digest(raw) for p,raw in files.items()}}
+    files["manifest.json"]=encoded(manifest)
+    target=f"source-knowledge/{mode}"
+    dest=safe(workspace,target,missing=True)
+    if dest.exists():
+        old=load(workspace,target+"/manifest.json")
+        if old.get("schema")!="source.publication.v1" or old.get("mode")!=mode:
+            raise ValueError("Output directory is not managed by this pipeline.")
+        old_files=old["files"]
+        observed=set()
+        for path in dest.rglob("*"):
+            st=path.lstat()
+            if unsafe(st):
+                raise ValueError("Unsafe existing output path.")
+            if stat.S_ISREG(st.st_mode):
+                observed.add(path.relative_to(dest).as_posix())
+            elif not stat.S_ISDIR(st.st_mode):
+                raise ValueError("Nonregular output entry.")
+        if observed != set(old_files)|{"manifest.json"} or any(
+                digest(safe(workspace,target+"/"+p).read_bytes())!=sha for p,sha in old_files.items()):
+            raise ValueError("Existing generated output was manually changed; preserve it before regeneration.")
+        if old==manifest:
+            return {"status":"unchanged","root":target,"files":len(files)-1}
+    snapshot(workspace,target,files,"manifest.json",protected_inputs=(STATE,"flow/source_knowledge"))
+    return {"status":"ok","root":target,"files":len(files)-1}
+
+
+def run(workspace, action, mode=None):
+    if action=="inventory":
+        return inventory(workspace)
+    if action == "scan-tasks":
+        return {"tasks":current_a(workspace)["tasks"]}
+    if action in ("extract-review","collect"):
+        a=current_a(workspace)
+        return extraction_review_tasks(workspace,a) if action=="extract-review" else collect(workspace,a)
+    if action in ("topic-tasks","registry"):
+        _,knowledge=checked_knowledge(workspace)
+        return topic_tasks(workspace,knowledge) if action=="topic-tasks" else registry(workspace,knowledge)
+    _,knowledge,topics=checked_registry(workspace)
+    planned=plan(workspace,mode,knowledge,topics)
+    if action=="plan":
+        return planned
+    if load(workspace,f"{STATE}/{mode}/plan.json")!=planned:
+        raise ValueError("Output plan is stale; rerun Phase D.")
+    if action=="write-tasks":
+        return {"tasks":planned["tasks"]}
+    if action=="section-review":
+        return section_review_tasks(workspace,mode,planned)
+    if action=="publish":
+        return publish(workspace,mode,knowledge,topics,planned)
+    raise ValueError("Unknown action.")
+
+
+def main():
+    parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","collect","topic-tasks","registry","plan","write-tasks","section-review","publish"))
+    parser.add_argument("--mode",choices=("okf","docs"))
+    args=parser.parse_args()
+    json.load(sys.stdin)
+    if args.action in ("plan","write-tasks","section-review","publish") and not args.mode:
+        parser.error("--mode is required")
+    print(json.dumps(run(Path.cwd().resolve(),args.action,args.mode),ensure_ascii=True))
+
+
+if __name__=="__main__":
+    main()

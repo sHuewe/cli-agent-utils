@@ -1,0 +1,66 @@
+version = 1
+exclude_paths = ["flow"]
+result = "steps.publish.output"
+
+[retry]
+max_attempts = 3
+initial_delay_seconds = 1
+backoff_multiplier = 2
+max_delay_seconds = 10
+
+[[steps]]
+id = "write_tasks"
+output = "source-knowledge/state/okf/write-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["write-tasks", "--mode", "okf"]
+timeout_seconds = 600
+
+[[steps]]
+id = "write"
+foreach = "steps.write_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/write_section.md"
+output_schema = "flow/source_knowledge/schemas/section.json"
+output = "source-knowledge/state/okf/drafts/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "read"
+response_format = "json"
+[steps.tool_policy]
+allowed_tools = ["os__read_file"]
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "review_tasks"
+output = "source-knowledge/state/okf/review-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["section-review", "--mode", "okf"]
+timeout_seconds = 600
+
+[[steps]]
+id = "review"
+foreach = "steps.review_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/review_section.md"
+output_schema = "flow/source_knowledge/schemas/section-review.json"
+output = "source-knowledge/state/okf/reviews/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "read"
+response_format = "json"
+[steps.tool_policy]
+allowed_tools = ["os__read_file"]
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "publish"
+output = "source-knowledge/state/okf/publish-result.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["publish", "--mode", "okf"]
+timeout_seconds = 600

@@ -1,0 +1,115 @@
+"""Source knowledge contracts and incremental behavior."""
+from pathlib import Path
+import json
+import sys
+import tomllib
+
+import pytest
+
+ROOT=Path(__file__).resolve().parents[1]/"flow/source_knowledge"
+sys.path.insert(0,str(ROOT))
+import pipeline as p
+
+
+def write(root,rel,value):
+    path=root/rel
+    path.parent.mkdir(parents=True,exist_ok=True)
+    path.write_bytes(p.encoded(value) if not isinstance(value,str) else value.encode())
+
+
+def seed(root):
+    write(root,"src/a/main.py","def start():\n    return True\n")
+    write(root,"src/b/main.py","def stop():\n    return False\n")
+    a=p.inventory(root)
+    write(root,p.STATE+"/a.json",a)
+    return a
+
+
+def claim(task):
+    return {"category":"behavior","topic":"Lifecycle","statement":f"The file {task['path']} defines a lifecycle function.",
+            "evidence":[{"start_line":task["start"],"end_line":task["end"]}]}
+
+
+def ready(root):
+    a=seed(root)
+    for task in a["tasks"]:
+        write(root,f"{p.STATE}/extractions/{task['key']}.json",{"items":[claim(task)]})
+    for task in p.extraction_review_tasks(root,a)["tasks"]:
+        original=next(t for t in a["tasks"] if t["key"]==task["scan_key"])
+        write(root,f"{p.STATE}/extraction-reviews/{task['key']}.json",{"status":"ok","items":[claim(original)]})
+    k=p.collect(root,a)
+    write(root,p.STATE+"/knowledge.json",k)
+    for task in p.topic_tasks(root,k)["tasks"]:
+        write(root,f"{p.STATE}/topic-reviews/{task['key']}.json",{"groups":[{"title":"Lifecycle","item_ids":task["item_ids"]}]})
+    t=p.registry(root,k)
+    write(root,p.STATE+"/topics.json",t)
+    return a,k,t
+
+
+def test_incremental_module_and_deletion(tmp_path):
+    a=seed(tmp_path)
+    old={t["path"]:t["key"] for t in a["tasks"]}
+    write(tmp_path,"src/a/main.py","def start():\n    return False\n")
+    b=p.inventory(tmp_path)
+    new={t["path"]:t["key"] for t in b["tasks"]}
+    assert old["src/a/main.py"]!=new["src/a/main.py"]
+    assert old["src/b/main.py"]==new["src/b/main.py"]
+    assert b["changes"]["modified"]==["src/a/main.py"]
+    (tmp_path/"src/a/main.py").unlink()
+    c=p.inventory(tmp_path)
+    assert c["changes"]["removed"]==["src/a/main.py"]
+    assert len(c["tasks"])==1
+
+
+def test_scope_and_invalid_evidence(tmp_path):
+    a=seed(tmp_path)
+    task=a["tasks"][0]
+    row=claim(task)
+    row["evidence"][0]["end_line"]=999
+    with pytest.raises(ValueError,match="outside source chunk"):
+        p.item_rows({"items":[row]},task)
+    write(tmp_path,"src/a/main.py","changed\n")
+    with pytest.raises(ValueError,match="Sources changed"):
+        p.current_a(tmp_path)
+
+
+@pytest.mark.parametrize("mode",["okf","docs"])
+def test_publish_both_modes_and_protect_manual_edits(tmp_path,mode):
+    a,k,t=ready(tmp_path)
+    planned=p.plan(tmp_path,mode,k,t)
+    write(tmp_path,f"{p.STATE}/{mode}/plan.json",planned)
+    for task in planned["tasks"]:
+        write(tmp_path,f"{p.STATE}/{mode}/drafts/{task['key']}.json",
+              {"body":"A lifecycle function is provided by both source files.","covered_item_ids":task["item_ids"]})
+    for task in p.section_review_tasks(tmp_path,mode,planned)["tasks"]:
+        write(tmp_path,f"{p.STATE}/{mode}/reviews/{task['key']}.json",
+              {"status":"ok","body":"A lifecycle function is provided by both source files.","covered_item_ids":task["item_ids"]})
+    assert p.run(tmp_path,"publish",mode)["status"]=="ok"
+    target=tmp_path/"source-knowledge"/mode
+    assert (target/"manifest.json").is_file()
+    assert p.run(tmp_path,"publish",mode)["status"]=="unchanged"
+    assert (target/("index.md" if mode=="okf" else "documentation.md")).is_file()
+    write(tmp_path,f"source-knowledge/{mode}/manual.md","manual")
+    with pytest.raises(ValueError,match="manually changed"):
+        p.run(tmp_path,"publish",mode)
+
+
+def test_topic_partition_rejects_missing_items(tmp_path):
+    _,k,_=ready(tmp_path)
+    task=p.topic_tasks(tmp_path,k)["tasks"][0]
+    write(tmp_path,f"{p.STATE}/topic-reviews/{task['key']}.json",{"groups":[]})
+    with pytest.raises(ValueError,match="partition"):
+        p.registry(tmp_path,k)
+
+
+def test_flow_layout_and_schemas():
+    import jsonschema
+    for path in ROOT.rglob("*.toml"):
+        flow=tomllib.loads(path.read_text())
+        assert flow["steps"]
+        for step in flow["steps"]:
+            if "output_schema" in step:
+                schema=Path(__file__).resolve().parents[1]/step["output_schema"]
+                jsonschema.Draft202012Validator.check_schema(json.loads(schema.read_text()))
+                assert step["workspace_access"]=="read"
+                assert step["overwrite_output"] is False
