@@ -8,20 +8,21 @@ Knowledge Items, each with its original description, evidence and identity.
 
 Check each source Knowledge Item individually. Is its claim faithfully
 represented in the Markdown, including conditions, prohibitions, exceptions,
-modality, and source scope? Also flag any unsupported additions or internal
+modality, and source scope? Also flag unsupported additions or internal
 contradictions not justified by the source items.
 
 Return exactly:
 {
   "id":"<exact concept.id>",
-  "status":"ok|needs_revision",
   "missing_item_ids":[],
   "warnings":[]
 }
 
-When any item is absent or materially distorted, set status=needs_revision
-and list each affected original ID. If the document invents unsupported
-normative or factual claims, set needs_revision and explain in warnings.
-Never report ok when full Markdown was not readable.
-For ok, BOTH arrays must be empty. This step does not modify files or
-change the source assignments. JSON only.
+List the original ID of every absent or materially distorted Knowledge Item.
+Describe unsupported claims, contradictions or other material defects in
+warnings. If the complete Markdown could not be read or verified, include
+an actionable warning explaining why. Never return both arrays empty unless
+the complete Markdown was read and every assigned item and factual claim
+was verified without findings. Do not output a status: Python derives it
+from the two arrays. This step does not modify files or source assignments.
+JSON only.

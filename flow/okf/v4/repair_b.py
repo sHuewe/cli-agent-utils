@@ -41,32 +41,32 @@ def _task_map(catalog: dict, root: str) -> dict[str, dict]:
     return {t["id"]: t for t in tasks}
 
 
+def verification_verdict(result: Any, task: dict) -> dict:
+    """Derive the verdict from validated findings, never from a model status."""
+    if not isinstance(result, dict) or result.get("id") != task["id"]:
+        raise ValueError(f"Verification identity mismatch: {task['id']}")
+    if set(result) != {"id", "missing_item_ids", "warnings"}:
+        raise ValueError(f"Unexpected verification fields: {task['id']}")
+    missing = result["missing_item_ids"]
+    warnings = result["warnings"]
+    if (not isinstance(missing, list)
+            or any(not isinstance(x, str) or len(x) < 3 for x in missing)
+            or len(set(missing)) != len(missing)
+            or not set(missing).issubset({x["id"] for x in task["knowledge_items"]})
+            or not isinstance(warnings, list)
+            or any(not isinstance(x, str) or len(x) < 3 or not x.strip()
+                   for x in warnings)):
+        raise ValueError(f"Malformed verification result: {task['id']}")
+    return {"id": task["id"],
+            "status": "needs_revision" if missing or warnings else "ok",
+            "missing_item_ids": missing, "warnings": warnings}
+
+
 def _read_verification(
     workspace: Path, *, path: str, task: dict,
 ) -> dict:
     result = json.loads(safe_path(workspace, path).read_text(encoding="utf-8"))
-    if not isinstance(result, dict) or result.get("id") != task["id"]:
-        raise ValueError(f"Verification identity mismatch: {task['id']}")
-    status = result.get("status")
-    missing = result.get("missing_item_ids")
-    warnings = result.get("warnings")
-    if (status not in ("ok", "needs_revision")
-            or not isinstance(missing, list)
-            or any(not isinstance(x, str) for x in missing)
-            or len(set(missing)) != len(missing)
-            or not set(missing).issubset({
-                x["id"] for x in task["knowledge_items"]
-            })
-            or not isinstance(warnings, list)
-            or any(not isinstance(x, str) or not x.strip() for x in warnings)):
-        raise ValueError(f"Malformed verification result: {task['id']}")
-    if status == "ok":
-        if missing or warnings:
-            raise ValueError(f"Verification reports inconsistent success: {task['id']}")
-    elif not missing and not warnings:
-        raise ValueError(f"Failed verification lacks actionable findings: {task['id']}")
-    return {"id": task["id"], "status": status,
-            "missing_item_ids": missing, "warnings": warnings}
+    return verification_verdict(result, task)
 
 
 def _initial_verdicts(workspace: Path) -> tuple[dict[str, dict], dict[str, dict]]:

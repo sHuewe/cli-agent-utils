@@ -318,3 +318,44 @@ apply_merges still checks the B-draft, recomputes and compares candidate groups,
 validates every merge decision and preserves exact source Knowledge Item
 coverage. If upstream inputs or decisions have changed, run the full flow
 instead. Delete and regenerate the generated TOML if the canonical flow changes.
+
+
+### Resume verification or repair without repeating merge
+
+The final-verification response now contains only `id`, `missing_item_ids`
+and `warnings`. Python derives `ok` only from two empty finding arrays;
+nonempty findings always require repair. Identity and item membership remain
+strictly checked. An unreadable or unverifiable concept must be reported as
+a warning, not a successful empty result.
+
+For an existing run, stop the flow and migrate the old verdict checkpoints:
+
+```powershell
+python flow/okf/v4/migrate_verification.py
+python flow/okf/v4/migrate_verification.py --apply
+```
+
+The first command is read-only. The second backs up changed originals under
+`okf-v4/state-b/verification-backups/`, converts valid old checkpoints and
+quarantines malformed or ambiguous ones for regeneration. A legacy `ok` with
+findings becomes repairable without a new LLM call; a legacy failure without
+findings is never promoted to success. Only checkpoints bound to the current
+validated stage catalogs are considered. If initial checkpoints are missing
+or quarantined, resume at verification. For a run stopped at the first
+repair selection with all initial verdicts now valid, resume directly:
+
+```powershell
+python flow/okf/v4/prepare_resume_b.py --from repair-1
+cli-agent-flow run flow/okf/v4/phase-b-from-repair-1.toml --workspace .
+```
+
+Supported boundaries (`--from`): `merge` (default), `verification` (initial
+verification tasks), `repair-1` and `repair-2` (repair candidate selection).
+Each generates a corresponding `phase-b-from-<boundary>.toml`. A repair
+boundary requires complete valid preceding verification checkpoints and
+the corresponding unchanged snapshots; missing round-one verification
+requires resuming at repair-1, not repair-2. Use verification if unsure.
+The suffix checks the existing catalogs and verdicts, not omitted upstream
+LLM decisions; if upstream inputs changed, rerun the full flow. Use the same
+model/CLI options as the original run. Remove and regenerate a continuation
+if its canonical suffix changed.
