@@ -1183,7 +1183,7 @@ def finished_b(workspace: Path, *, review_mode: str = "keep") -> dict:
     original_tasks=prepare_initial_verification(workspace)
     for task in original_tasks["concepts"]:
         put_json(workspace/f"okf-v4/state-b/final/verification/{task['key']}.json",{
-            "id":task["id"],"status":"ok",
+            "id":task["id"],
             "missing_item_ids":[],"warnings":[],
         })
     first=select_repairs(workspace,1)
@@ -1633,3 +1633,49 @@ def test_non_latin_theme_slug_is_deterministic_and_safe():
     assert len(name)==len("tag--u-")+16
     assert name==theme_slug(tag)
     assert name!=theme_slug("Index")
+
+
+def test_verification_migration_preserves_findings_and_backs_up_original(tmp_path):
+    from migrate_verification import migrate
+    fixture(tmp_path)
+    migrate_applied(tmp_path)
+    finished_b(tmp_path)
+    task=prepare_initial_verification(tmp_path)["concepts"][0]
+    relative=f"okf-v4/state-b/final/verification/{task['key']}.json"
+    path=tmp_path/relative
+    legacy={"id":task["id"],"status":"ok",
+            "missing_item_ids":[],"warnings":["Unsupported statement."]}
+    put_json(path,legacy)
+    original=path.read_bytes()
+    report=migrate(tmp_path)
+    assert report["migratable"]==1 and report["invalid"]==0
+    assert path.read_bytes()==original
+    report=migrate(tmp_path,apply=True)
+    assert report["status"]=="ok"
+    assert (Path(report["backup"])/"final/verification"/path.name).read_bytes()==original
+    assert json.loads(path.read_text())=={k:v for k,v in legacy.items() if k!="status"}
+    selected=select_repairs(tmp_path,1)
+    assert selected["count"]==1
+    assert selected["concepts"][0]["feedback"]["status"]=="needs_revision"
+    assert selected["concepts"][0]["feedback"]["warnings"]==legacy["warnings"]
+    assert migrate(tmp_path)["migratable"]==0
+
+
+def test_verification_migration_quarantines_ambiguous_failure(tmp_path):
+    from migrate_verification import migrate
+    fixture(tmp_path)
+    migrate_applied(tmp_path)
+    finished_b(tmp_path)
+    task=prepare_initial_verification(tmp_path)["concepts"][0]
+    path=tmp_path/f"okf-v4/state-b/final/verification/{task['key']}.json"
+    put_json(path,{"id":task["id"],"status":"needs_revision",
+                   "missing_item_ids":[],"warnings":[]})
+    original=path.read_bytes()
+    report=migrate(tmp_path,apply=True)
+    assert report["status"]=="needs_regeneration"
+    assert report["invalid"]==1
+    assert not path.exists()
+    assert (Path(report["backup"])/"final/verification"/path.name).read_bytes()==original
+    assert migrate(tmp_path)["initial_missing"]==1
+    with pytest.raises(ValueError):
+        select_repairs(tmp_path,1)

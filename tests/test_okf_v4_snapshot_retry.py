@@ -138,3 +138,21 @@ def test_continuation_rejects_references_to_omitted_steps():
     source = source.replace('result = "steps.complete_b.output"', 'result = "steps.quality_review.output"')
     with pytest.raises(ValueError, match="omitted step"):
         continuation(source)
+
+
+@pytest.mark.parametrize("start,step_id", [
+    ("merge","apply_merges"), ("verification","initial_verification_tasks"),
+    ("repair-1","repair_candidates_1"), ("repair-2","repair_candidates_2"),
+])
+def test_each_resume_boundary_is_exact_suffix(start,step_id):
+    source=(V4/"phase-b.toml").read_text(encoding="utf-8")
+    main=tomllib.loads(source)
+    resumed=tomllib.loads(continuation(source,start))
+    boundary=next(i for i,step in enumerate(main["steps"]) if step["id"]==step_id)
+    assert resumed["steps"]==main["steps"][boundary:]
+    assert resumed["result"]==main["result"]
+
+
+def test_unknown_resume_boundary_rejected():
+    with pytest.raises(ValueError,match="Unknown continuation boundary"):
+        continuation((V4/"phase-b.toml").read_text(encoding="utf-8"),"verify_final")

@@ -28,7 +28,7 @@ def prepare_failure(root: Path, *, docs: int = 1) -> tuple[dict, str]:
     initial = initial_tasks(root)
     first = initial["concepts"][0]
     put_json(root/f"okf-v4/state-b/final/verification/{first['key']}.json", {
-        "id":first["id"], "status":"needs_revision",
+        "id":first["id"],
         "missing_item_ids":[first["knowledge_items"][0]["id"]],
         "warnings":["Wichtige Quellenbehauptung fehlt."],
     })
@@ -54,7 +54,6 @@ def propose(root: Path, round_number: int, task: dict, *, text: str = "Korrigier
 def verdict(root: Path, round_number: int, task: dict, *, ok: bool) -> None:
     put_json(root/f"okf-v4/state-b/repair-{round_number}/verification/{task['key']}.json", {
         "id":task["id"],
-        "status":"ok" if ok else "needs_revision",
         "missing_item_ids":[] if ok else [task["knowledge_items"][0]["id"]],
         "warnings":[] if ok else ["Die Aussage ist noch nicht korrekt abgebildet."],
     })

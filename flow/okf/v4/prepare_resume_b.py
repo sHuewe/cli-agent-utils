@@ -1,9 +1,4 @@
-"""Generate a Phase-B continuation from apply_merges, using existing B-draft.
-
-The original flow remains the single source of truth. No checkpoint is
-modified or trusted merely because it exists; apply_merges revalidates the
-reviewed corpus, candidate groups, decisions and exact source coverage.
-"""
+"""Generate an exact Phase-B suffix at a supported deterministic boundary."""
 from __future__ import annotations
 
 import argparse
@@ -12,14 +7,24 @@ import re
 import tomllib
 
 
-def continuation(source: str) -> str:
+BOUNDARIES = {
+    "merge": "apply_merges",
+    "verification": "initial_verification_tasks",
+    "repair-1": "repair_candidates_1",
+    "repair-2": "repair_candidates_2",
+}
+
+
+def continuation(source: str, start: str = "merge") -> str:
     original = tomllib.loads(source)
     starts = list(re.finditer(r"(?m)^\[\[steps\]\][ \t]*$", source))
     steps = original["steps"]
     if len(starts) != len(steps):
         raise ValueError("Unexpected Phase-B step layout.")
     ids = [step["id"] for step in steps]
-    boundary = ids.index("apply_merges")
+    if start not in BOUNDARIES:
+        raise ValueError(f"Unknown continuation boundary: {start}")
+    boundary = ids.index(BOUNDARIES[start])
     if boundary == 0:
         raise ValueError("Expected a preceding Phase-B prefix.")
     # Keep root settings and the suffix verbatim, but reject dangling
@@ -41,10 +46,11 @@ def continuation(source: str) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.parse_args()
+    parser.add_argument("--from", dest="start", choices=tuple(BOUNDARIES), default="merge")
+    args = parser.parse_args()
     folder = Path(__file__).resolve().parent
-    target = folder / "phase-b-from-merge.toml"
-    content = continuation((folder / "phase-b.toml").read_text(encoding="utf-8"))
+    target = folder / f"phase-b-from-{args.start}.toml"
+    content = continuation((folder / "phase-b.toml").read_text(encoding="utf-8"), args.start)
     # Do not silently overwrite an independently edited configuration.
     if target.is_symlink():
         raise ValueError("Continuation target must not be a symlink.")

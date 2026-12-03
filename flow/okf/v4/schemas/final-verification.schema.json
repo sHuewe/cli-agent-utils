@@ -4,7 +4,6 @@
   "additionalProperties": false,
   "required": [
     "id",
-    "status",
     "missing_item_ids",
     "warnings"
   ],
@@ -12,12 +11,6 @@
     "id": {
       "type": "string",
       "minLength": 3
-    },
-    "status": {
-      "enum": [
-        "ok",
-        "needs_revision"
-      ]
     },
     "missing_item_ids": {
       "type": "array",
@@ -31,7 +24,8 @@
       "type": "array",
       "items": {
         "type": "string",
-        "minLength": 3
+        "minLength": 3,
+        "pattern": "\\S"
       }
     }
   }
