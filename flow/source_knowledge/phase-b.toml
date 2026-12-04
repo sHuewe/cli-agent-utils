@@ -62,6 +62,60 @@ allowed_tools = ["os__read_file"]
 [steps.vars]
 task = "${item}"
 
+# Repeat only unresolved or deterministically invalid reviews; retain all outputs.
+[[steps]]
+id = "review_retry_tasks_1"
+output = "source-knowledge/state/review-retry-1-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["review-retry", "--review-round", "1"]
+timeout_seconds = 600
+
+[[steps]]
+id = "review_retry_1"
+system_prompt_file = "flow/source_knowledge/system/review-source.md"
+system_prompt_mode = "append"
+foreach = "steps.review_retry_tasks_1.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/review_items.md"
+output_schema = "flow/source_knowledge/schemas/items-review.json"
+output = "source-knowledge/state/extraction-reviews/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "read"
+response_format = "json"
+[steps.tool_policy]
+allowed_tools = ["os__read_file"]
+[steps.vars]
+task = "${item}"
+
+# Repeat only unresolved or deterministically invalid reviews; retain all outputs.
+[[steps]]
+id = "review_retry_tasks_2"
+output = "source-knowledge/state/review-retry-2-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["review-retry", "--review-round", "2"]
+timeout_seconds = 600
+
+[[steps]]
+id = "review_retry_2"
+system_prompt_file = "flow/source_knowledge/system/review-source.md"
+system_prompt_mode = "append"
+foreach = "steps.review_retry_tasks_2.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/review_items.md"
+output_schema = "flow/source_knowledge/schemas/items-review.json"
+output = "source-knowledge/state/extraction-reviews/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "read"
+response_format = "json"
+[steps.tool_policy]
+allowed_tools = ["os__read_file"]
+[steps.vars]
+task = "${item}"
+
 [[steps]]
 id = "collect"
 output = "source-knowledge/state/knowledge.json"

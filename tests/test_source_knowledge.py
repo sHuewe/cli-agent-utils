@@ -118,7 +118,8 @@ def test_flow_layout_and_schemas():
 def test_system_prompt_roles_are_scoped_to_model_steps():
     workspace = ROOT.parents[1]
     expected = {
-        "phase-b.toml": {"extract": "extract", "review": "review-source"},
+        "phase-b.toml": {"extract": "extract", "review": "review-source",
+                         "review_retry_1": "review-source", "review_retry_2": "review-source"},
         "phase-c.toml": {"group": "topics"},
         "okf/phase-e.toml": {"write": "write-okf", "review": "review-okf"},
         "documentation/phase-e.toml": {"write": "write-docs", "review": "review-docs"},
@@ -527,3 +528,88 @@ def test_persisted_configuration_cannot_expand_to_workspace(tmp_path):
     write(tmp_path,p.STATE+"/a.json",a)
     with pytest.raises(ValueError,match="Invalid source path"):
         p.current_a(tmp_path)
+
+
+def test_invalid_extraction_is_forwarded_to_review_and_not_accepted(tmp_path):
+    a=seed(tmp_path)
+    for task in a["tasks"]:
+        row=claim(task)
+        if task["path"]=="src/a/main.py":
+            row["evidence"][0]["end_line"]=999
+        write(tmp_path,f"{p.STATE}/extractions/{task['key']}.json",{"items":[row]})
+    tasks=p.extraction_review_tasks(tmp_path,a)["tasks"]
+    bad=next(t for t in tasks if t["path"]=="src/a/main.py")
+    good=next(t for t in tasks if t["path"]=="src/b/main.py")
+    assert "expected 1..2, got 1..999" in bad["validation_errors"][0]
+    assert not good["validation_errors"]
+    original={t["key"]:t for t in a["tasks"]}
+    for task in tasks:
+        write(tmp_path,f"{p.STATE}/extraction-reviews/{task['key']}.json",
+              {"status":"ok","items":[claim(original[task["scan_key"]])]})
+    assert p.review_retry_tasks(tmp_path,a,1)=={"tasks":[]}
+    assert p.review_retry_tasks(tmp_path,a,2)=={"tasks":[]}
+    assert len(p.collect(tmp_path,a)["items"])==2
+    # Invalid proposal remains available, unmodified.
+    assert p.load(tmp_path,bad["proposal"])["items"][0]["evidence"][0]["end_line"]==999
+
+
+def test_targeted_review_retries_preserve_valid_checkpoints(tmp_path):
+    a=seed(tmp_path)
+    for task in a["tasks"]:
+        write(tmp_path,f"{p.STATE}/extractions/{task['key']}.json",{"items":[claim(task)]})
+    tasks=p.extraction_review_tasks(tmp_path,a)["tasks"]
+    original={t["key"]:t for t in a["tasks"]}
+    good,bad=tasks
+    correct=claim(original[bad["scan_key"]])
+    bad_row={**correct,"evidence":[{"start_line":1,"end_line":999}]}
+    for task in tasks:
+        row=bad_row if task==bad else claim(original[task["scan_key"]])
+        write(tmp_path,f"{p.STATE}/extraction-reviews/{task['key']}.json",{"status":"ok","items":[row]})
+    valid_path=tmp_path/f"{p.STATE}/extraction-reviews/{good['key']}.json"
+    saved=valid_path.read_bytes()
+    retry=p.review_retry_tasks(tmp_path,a,1)["tasks"]
+    assert len(retry)==1
+    first=retry[0]
+    assert first["scan_key"]==bad["scan_key"]
+    assert first["previous_review"].endswith(bad["key"]+".json")
+    assert first["previous_review_errors"]
+    write(tmp_path,f"{p.STATE}/extraction-reviews/{first['key']}.json",{"status":"unresolved","items":[correct]})
+    second=p.review_retry_tasks(tmp_path,a,2)["tasks"][0]
+    assert second["key"]!=first["key"]
+    assert second["previous_review"].endswith(first["key"]+".json")
+    with pytest.raises(ValueError,match="Unresolved extraction reviews"):
+        p.collect(tmp_path,a)
+    write(tmp_path,f"{p.STATE}/extraction-reviews/{second['key']}.json",{"status":"ok","items":[correct]})
+    assert len(p.collect(tmp_path,a)["items"])==2
+    assert valid_path.read_bytes()==saved
+    assert p.review_retry_tasks(tmp_path,a,1)["tasks"]==retry
+    assert p.review_retry_tasks(tmp_path,a,2)["tasks"]==[second]
+
+
+@pytest.mark.parametrize("legacy_revision",[p.EXTRACT_V1,p.EXTRACT_V1_CRLF])
+def test_existing_extraction_keys_survive_review_only_upgrade(tmp_path,monkeypatch,legacy_revision):
+    monkeypatch.setitem(p.STAGE_REVISIONS,"extract",legacy_revision)
+    a=seed(tmp_path)
+    monkeypatch.setitem(p.STAGE_REVISIONS,"extract",p.EXTRACT_V1)
+    monkeypatch.setitem(p.STAGE_REVISIONS,"review","new-review-revision")
+    assert p.current_a(tmp_path)==a
+    assert p.inventory(tmp_path)["tasks"]==a["tasks"]
+    monkeypatch.setitem(p.STAGE_REVISIONS,"extract","new-extraction-revision")
+    with pytest.raises(ValueError,match="Inventory task bindings are stale"):
+        p.current_a(tmp_path)
+
+
+def test_failed_reviews_report_all_remaining_chunks(tmp_path):
+    a=seed(tmp_path)
+    for task in a["tasks"]:
+        write(tmp_path,f"{p.STATE}/extractions/{task['key']}.json",{"items":[claim(task)]})
+    for task in p.extraction_review_tasks(tmp_path,a)["tasks"]:
+        write(tmp_path,f"{p.STATE}/extraction-reviews/{task['key']}.json",{"status":"unresolved","items":[]})
+    for n in (1,2):
+        for task in p.review_retry_tasks(tmp_path,a,n)["tasks"]:
+            write(tmp_path,f"{p.STATE}/extraction-reviews/{task['key']}.json",{"status":"unresolved","items":[]})
+    with pytest.raises(ValueError) as err:
+        p.collect(tmp_path,a)
+    message=str(err.value)
+    assert "src/a/main.py" in message and "src/b/main.py" in message
+    assert "checkpoint" in message

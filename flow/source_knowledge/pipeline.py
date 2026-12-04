@@ -359,9 +359,40 @@ def module(path, cfg):
     return "/".join(parts[:-1][:cfg["module_depth"]]) or "."
 
 
-def versions(*names):
-    paths = [ROOT / "pipeline.py", *(ROOT / name for name in names)]
-    return {p.relative_to(ROOT).as_posix(): digest(p.read_bytes()) for p in paths}
+# Stage-local implementation contracts: bump the affected revision when changing
+# its deterministic semantics (including shared helpers). Prompt/schema hashes
+# are still computed from their actual bytes. Do not bump extraction on a
+# review-only change. The extraction v1 identifier is the previous pipeline
+# hash, so existing v4 inventories/checkpoints retain their exact keys.
+EXTRACT_V1 = "97e406b019a80743b0d005c7e19b317d38befbd10ea18f33cd06499318ac6733"
+EXTRACT_V1_CRLF = "690c0891397e2589a24d82e731d5c69b9c4027171c9b14f447ab602c39d175f4"
+STAGE_REVISIONS = {
+    "extract": EXTRACT_V1,
+    "review": "source-review-v2",
+    "topics": "source-topics-v1",
+    "write": "source-write-v1",
+    "section-review": "source-section-review-v1",
+}
+MAX_REVIEW_RETRIES = 2
+
+
+def versions(stage, *names):
+    paths = [ROOT / name for name in names]
+    return {"pipeline.py": STAGE_REVISIONS[stage],
+            **{p.relative_to(ROOT).as_posix(): digest(p.read_bytes()) for p in paths}}
+
+
+def extraction_versions(previous):
+    version = versions("extract", "prompts/extract.md", "schemas/items.json")
+    # Windows checkouts may have had CRLF bytes. Preserve the known previous
+    # implementation identifier only while the extraction contract is v1
+    # and all extraction prompt/schema hashes still match.
+    if STAGE_REVISIONS["extract"] == EXTRACT_V1 and previous.get("schema") == "source.inventory.v4":
+        legacy = {**version, "pipeline.py": EXTRACT_V1_CRLF}
+        old_tasks = previous.get("tasks", [])
+        if old_tasks and all(t.get("version") == legacy for t in old_tasks):
+            return legacy
+    return version
 
 
 def chunks(lines):
@@ -392,7 +423,9 @@ def inventory(workspace, cfg=None):
     global_hash = digest({p: {"sha256": m["sha256"], "encoding": m["encoding"]} for p, m in index.items()
                           if cfg["dependency_mode"] == "global" or m["module"] == "."})
     tasks = []
-    version = versions("prompts/extract.md", "schemas/items.json")
+    previous_path = safe(workspace, STATE + "/a.json", missing=True)
+    previous = load(workspace, STATE + "/a.json") if previous_path.exists() else {}
+    version = extraction_versions(previous)
     for p, (sha, lines, encoding) in scanned.items():
         for start, end, content in chunks(lines):
             text = "\n".join(f"{n}: {line}" for n, line in enumerate(content, start)) + "\n"
@@ -405,8 +438,7 @@ def inventory(workspace, cfg=None):
             rel = f"{STATE}/chunks/{ident}.txt"
             put_immutable(workspace, rel, raw)
             tasks.append({**payload, "key": ident, "chunk": rel})
-    previous_path = safe(workspace, STATE + "/a.json", missing=True)
-    previous = load(workspace, STATE + "/a.json").get("files", {}) if previous_path.exists() else {}
+    previous = previous.get("files", {})
     changes = {"added": sorted(index.keys()-previous.keys()), "removed": sorted(previous.keys()-index.keys()),
                "modified": sorted(p for p in index.keys() & previous.keys() if index[p] != previous[p])}
     return {"schema": "source.inventory.v4", "config": cfg, "files": index,
@@ -466,9 +498,12 @@ def item_rows(value, task):
         ranges = []
         for span in evidence:
             if (not isinstance(span, dict) or set(span) != {"start_line","end_line"}
-                    or type(span["start_line"]) is not int or type(span["end_line"]) is not int
-                    or not task["start"] <= span["start_line"] <= span["end_line"] <= task["end"]):
-                raise ValueError(f"Evidence outside source chunk: {task['path']}")
+                    or type(span["start_line"]) is not int or type(span["end_line"]) is not int):
+                raise ValueError(f"Invalid evidence range: {task['path']}")
+            if not task["start"] <= span["start_line"] <= span["end_line"] <= task["end"]:
+                raise ValueError(f"Evidence outside source chunk: {task['path']}; "
+                                 f"expected {task['start']}..{task['end']}, "
+                                 f"got {span['start_line']}..{span['end_line']}")
             ranges.append({"path": task["path"], "sha256": task["source_sha256"], **span})
         ident = key("ki", [task["path"], category, normalized(statement)])
         if ident in seen:
@@ -485,28 +520,108 @@ def artifact(workspace, stage, ident, payload):
     return rel
 
 
+def proposal_errors(proposal, task):
+    """Report deterministic proposal defects without treating proposals as facts."""
+    try:
+        item_rows(proposal, task)
+        return []
+    except ValueError as exc:
+        first = str(exc)
+    if not isinstance(proposal, dict) or set(proposal) != {"items"} or not isinstance(proposal["items"], list) or len(proposal["items"]) > 40:
+        return [first]
+    errors, seen = [], set()
+    for number, item in enumerate(proposal["items"], 1):
+        try:
+            row = item_rows({"items": [item]}, task)[0]
+            if row["id"] in seen:
+                raise ValueError("Duplicate knowledge item in extraction.")
+            seen.add(row["id"])
+        except ValueError as exc:
+            errors.append(f"Item {number}: {exc}")
+    return errors or [first]
+
+
 def extraction_review_tasks(workspace, a):
     tasks = []
-    version = versions("prompts/review_items.md", "schemas/items-review.json")
+    version = versions("review", "prompts/review_items.md", "schemas/items-review.json")
     for task in a["tasks"]:
-        proposal = load(workspace, f"{STATE}/extractions/{task['key']}.json")
-        item_rows(proposal, task)
-        ident = key("review", [task, proposal, version])
+        proposal_path = f"{STATE}/extractions/{task['key']}.json"
+        proposal = load(workspace, proposal_path)
+        errors = proposal_errors(proposal, task)
+        ident = key("review", [task, proposal, version, errors])
         tasks.append({"key":ident, "path":task["path"], "start":task["start"], "end":task["end"],
-                      "chunk":task["chunk"], "proposal":f"{STATE}/extractions/{task['key']}.json",
-                      "scan_key":task["key"]})
+                      "chunk":task["chunk"], "proposal":proposal_path,
+                      "scan_key":task["key"], "validation_errors":errors})
     return {"tasks": tasks}
+
+
+def review_outcome(workspace, task, source_task):
+    """Only a successful, strictly validated review may contribute facts."""
+    rel = f"{STATE}/extraction-reviews/{task['key']}.json"
+    path = safe(workspace, rel, missing=True)
+    if not path.exists():
+        return None, [f"Missing review checkpoint: {rel}"], None, None
+    raw = path.read_bytes()
+    try:
+        result = json.loads(raw.decode("utf-8"))
+    except (ValueError, UnicodeError):
+        return None, [f"Invalid JSON in review checkpoint: {rel}"], rel, digest(raw)
+    if not isinstance(result, dict) or set(result) != {"status","items"}:
+        return None, ["Invalid extraction review structure."], rel, digest(raw)
+    errors = proposal_errors({"items":result["items"]}, source_task)
+    if result["status"] != "ok":
+        errors.insert(0, "Reviewer did not certify the result (status must be ok).")
+    if errors:
+        return None, errors, rel, digest(raw)
+    return item_rows({"items":result["items"]}, source_task), [], rel, digest(raw)
+
+
+def retry_review_task(initial, previous, errors, rel, sha, round_number):
+    payload = {**initial, "review_round":round_number,
+               "previous_review":rel, "previous_review_sha256":sha,
+               "previous_review_errors":errors}
+    payload["key"] = key("review-retry", [initial, previous["key"], payload])
+    return payload
+
+
+def review_retry_tasks(workspace, a, round_number):
+    if not 1 <= round_number <= MAX_REVIEW_RETRIES:
+        raise ValueError("Invalid review retry round.")
+    source_tasks = {t["key"]:t for t in a["tasks"]}
+    tasks = []
+    for initial in extraction_review_tasks(workspace, a)["tasks"]:
+        task = initial
+        for n in range(1, round_number+1):
+            rows, errors, rel, sha = review_outcome(workspace, task, source_tasks[task["scan_key"]])
+            if rows is not None:
+                break
+            task = retry_review_task(initial, task, errors, rel, sha, n)
+            if n == round_number:
+                tasks.append(task)
+    return {"tasks":tasks}
 
 
 def collect(workspace, a):
     reviewed = extraction_review_tasks(workspace, a)
     source_tasks = {t["key"]:t for t in a["tasks"]}
-    items = {}
-    for task in reviewed["tasks"]:
-        result = load(workspace, f"{STATE}/extraction-reviews/{task['key']}.json")
-        if not isinstance(result, dict) or set(result) != {"status","items"} or result["status"] != "ok":
-            raise ValueError(f"Unresolved extraction review: {task['key']}")
-        for row in item_rows({"items":result["items"]}, source_tasks[task["scan_key"]]):
+    items, failures, verified = {}, [], []
+    for initial in reviewed["tasks"]:
+        task = initial
+        for n in range(MAX_REVIEW_RETRIES+1):
+            rows, errors, rel, sha = review_outcome(workspace, task, source_tasks[task["scan_key"]])
+            if rows is not None:
+                verified.append(rows)
+                break
+            if n == MAX_REVIEW_RETRIES:
+                failures.append(f"{task['path']} ({task['start']}..{task['end']}), "
+                                f"checkpoint {STATE}/extraction-reviews/{task['key']}.json: "
+                                + "; ".join(errors))
+                break
+            task = retry_review_task(initial, task, errors, rel, sha, n+1)
+    if failures:
+        raise ValueError("Unresolved extraction reviews after two targeted retries:\n" + "\n".join(failures))
+    for rows in verified:
+        for row in rows:
             old = items.get(row["id"])
             if old:
                 if normalized(old["topic"]) != normalized(row["topic"]):
@@ -533,7 +648,7 @@ def topic_tasks(workspace, knowledge):
     for item in knowledge["items"]:
         groups[(audience_view(item["audience"]), item["category"], item["evidence"][0]["path"], item["id"][-1])].append(item)
     tasks = []
-    version = versions("prompts/group_topics.md", "schemas/topics.json")
+    version = versions("topics", "prompts/group_topics.md", "schemas/topics.json")
     for (view, category, path, bucket), items in sorted(groups.items()):
         for offset in range(0, len(items), 24):
             part = items[offset:offset+24]
@@ -607,7 +722,7 @@ def plan(workspace, mode, knowledge, topics):
     _, cfg = inventory_config(workspace)
     by_id = {i["id"]:i for i in knowledge["items"]}
     tasks = []
-    version = versions("prompts/write_section.md","schemas/section.json")
+    version = versions("write", "prompts/write_section.md","schemas/section.json")
     for topic in sorted(topics["topics"], key=topic_order):
         # Bounded generation: docs can contain many sections but only one
         # physical document by default; OKF has one file per bounded concept.
@@ -655,7 +770,7 @@ def validate_section(result,task,review=False):
 
 def section_review_tasks(workspace, mode, planned):
     tasks=[]
-    version = versions("prompts/review_section.md","schemas/section-review.json")
+    version = versions("section-review", "prompts/review_section.md","schemas/section-review.json")
     for task in planned["tasks"]:
         rel=f"{STATE}/{mode}/drafts/{task['key']}.json"
         draft=load(workspace,rel)
@@ -814,13 +929,15 @@ def publish(workspace,mode,knowledge,topics,planned):
     return {"status":"ok","root":target,"files":len(files)-1}
 
 
-def run(workspace, action, mode=None, *, cfg=None):
+def run(workspace, action, mode=None, *, cfg=None, review_round=None):
     if action=="inventory":
         return inventory(workspace, cfg)
     if cfg is not None:
         raise ValueError("Configuration can only be supplied to Phase A.")
     if action == "scan-tasks":
         return {"tasks":current_a(workspace)["tasks"]}
+    if action == "review-retry":
+        return review_retry_tasks(workspace, current_a(workspace), review_round)
     if action in ("extract-review","collect"):
         a=current_a(workspace)
         return extraction_review_tasks(workspace,a) if action=="extract-review" else collect(workspace,a)
@@ -844,8 +961,9 @@ def run(workspace, action, mode=None, *, cfg=None):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","collect","topic-tasks","registry","plan","write-tasks","section-review","publish"))
+    parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","review-retry","collect","topic-tasks","registry","plan","write-tasks","section-review","publish"))
     parser.add_argument("--mode",choices=("okf","docs"))
+    parser.add_argument("--review-round",type=int,choices=(1,2))
     # Static Python-step arguments are supported by the current flow runner.
     # An explicitly empty list (e.g. --source-files) clears any legacy setting.
     for field in ("source_roots", "source_files", "exclude", "include"):
@@ -865,8 +983,10 @@ def main():
         parser.error("Configuration is only supported for inventory (Phase A).")
     if args.action in ("plan","write-tasks","section-review","publish") and not args.mode:
         parser.error("--mode is required")
+    if (args.action == "review-retry") != (args.review_round is not None):
+        parser.error("--review-round is required only for review-retry")
     cfg = config(workspace, overrides) if args.action == "inventory" else None
-    print(json.dumps(run(workspace,args.action,args.mode,cfg=cfg),ensure_ascii=True))
+    print(json.dumps(run(workspace,args.action,args.mode,cfg=cfg,review_round=args.review_round),ensure_ascii=True))
 
 
 if __name__=="__main__":
