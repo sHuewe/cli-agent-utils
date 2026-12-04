@@ -221,3 +221,30 @@ inventory validates. Earlier or locally modified implementation versions, or
 changed extraction prompt/schema bytes, may require a new Phase A. New review
 keys are expected for this review-contract change. No automatic deletion of
 checkpoints is performed.
+
+## Model input scope
+
+Every model step uses read-only workspace access and an os__read_file tool
+allowlist. Its system prompt authorizes only the following exact paths from
+the current trusted task:
+
+| Step | Authorized task fields |
+| --- | --- |
+| B extract | chunk |
+| B review / targeted retry | chunk, proposal, previous_review (if non-null) |
+| C group | payload |
+| E write (both modes) | payload |
+| E review (both modes) | payload, draft |
+
+Original source paths and evidence references are attribution metadata, not
+permission to open the corresponding files. Models must not explore other
+workspace files, chunks or state. Read assigned inputs completely and avoid
+redundant calls; tool line selections refer to physical lines of the chunk
+file, while evidence references use the printed absolute source line labels.
+
+This exact-file restriction is currently a system-prompt rule, not an enforced
+per-file tool permission. The current runner's read-only workspace policy and
+static tool allowlist do not isolate individual iteration inputs. Stronger
+isolation would require per-iteration file allowlists or deterministic delivery
+of the assigned payloads without workspace tools. System-prompt-only changes
+intentionally do not invalidate existing content-addressed checkpoints.

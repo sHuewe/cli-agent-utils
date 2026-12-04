@@ -613,3 +613,16 @@ def test_failed_reviews_report_all_remaining_chunks(tmp_path):
     message=str(err.value)
     assert "src/a/main.py" in message and "src/b/main.py" in message
     assert "checkpoint" in message
+
+
+def test_source_model_steps_have_minimal_workspace_tool_policy():
+    for path in ROOT.rglob("*.toml"):
+        flow = tomllib.loads(path.read_text(encoding="utf-8"))
+        for step in flow["steps"]:
+            if "prompt_file" not in step:
+                continue
+            assert step["workspace_access"] == "read"
+            assert step["tool_policy"]["allowed_tools"] == ["os__read_file"]
+            assert not step.get("with_mcp")
+            assert not step.get("with_data")
+            assert not step.get("add_web_context")
