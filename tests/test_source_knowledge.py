@@ -325,8 +325,8 @@ def test_explicit_encoding_rules_and_stale_inventory(tmp_path):
     a=p.inventory(tmp_path)
     write(tmp_path,p.STATE+"/a.json",a)
     write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"ISO-8859-1"}})
-    with pytest.raises(ValueError,match="Source scope changed"):
-        p.current_a(tmp_path)
+    # Later phases use the persisted configuration until Phase A is rerun.
+    assert p.current_a(tmp_path)==a
     b=p.inventory(tmp_path)
     assert b["files"]["src/mapping.properties"]["encoding"]=="iso8859-1"
     assert a["tasks"][0]["key"]!=b["tasks"][0]["key"]
@@ -335,6 +335,7 @@ def test_explicit_encoding_rules_and_stale_inventory(tmp_path):
 
 @pytest.mark.parametrize("raw",[b"abc\x00def",b"abc\x01def",b"abc\x81def",b"\xff\xfe\x00"])
 def test_binary_or_invalid_bom_not_silently_decoded(tmp_path,raw):
+    (tmp_path/"src").mkdir()
     (tmp_path/"src/data.properties").write_bytes(raw)
     with pytest.raises(ValueError,match="binary|Cannot decode"):
         p.inventory(tmp_path)
@@ -460,8 +461,9 @@ def test_named_source_roots_and_explicit_files(tmp_path):
         "source_roots": ["backend/src", "frontend/src"],
         "source_files": ["pom.xml"],
     })
-    with pytest.raises(ValueError, match="Source scope changed"):
-        p.current_a(tmp_path)
+    assert p.current_a(tmp_path)==a
+    b=p.inventory(tmp_path)
+    assert "backend/README.md" not in b["files"]
 
 
 @pytest.mark.parametrize("root", [".", "./", "./src", "src/..", "src/../other", "src/.", "src/ ", "..", "/tmp", "C:/src", "*"])
@@ -487,3 +489,41 @@ def test_explicit_file_cannot_bypass_exclusions(tmp_path, rel):
     write(tmp_path, p.CONFIG, {"source_files": [rel]})
     with pytest.raises(ValueError, match="Explicit source file is excluded"):
         p.inventory(tmp_path)
+
+
+def test_phase_a_static_script_arguments_are_authoritative(tmp_path):
+    import subprocess
+    for rel in ("backend/src/App.java", "backend/src/generated/skip.java",
+                "frontend/src/app.ts", "pom.xml", "flow/code.py",
+                "src/ignored.py", "other/ignored.py"):
+        write(tmp_path, rel, "source")
+    # Old scope must not override explicit TOML arguments.
+    write(tmp_path,p.CONFIG,{"source_roots":["."],"source_files":["flow/code.py"],
+                             "exclude":["backend/src"],"include":["*.py"]})
+    flow=tomllib.loads((ROOT/"phase-a.toml").read_text(encoding="utf-8"))
+    args=flow["steps"][0]["python_script"]["args"]
+    assert args==["inventory","--source-roots","src","--source-files","--exclude","--include"]
+    result=subprocess.run([sys.executable,str(ROOT/"pipeline.py"),"inventory",
+                           "--source-roots","backend/src","frontend/src",
+                           "--source-files","pom.xml",
+                           "--exclude","backend/src/generated","--include",
+                           "--language","de","--document-layout","multi"],
+                          cwd=tmp_path,input="{}",text=True,capture_output=True,check=True)
+    a=json.loads(result.stdout)
+    assert set(a["files"])=={"backend/src/App.java","frontend/src/app.ts","pom.xml"}
+    assert a["config"]["language"]=="de"
+    assert a["config"]["document_layout"]=="multi"
+    write(tmp_path,p.STATE+"/a.json",a)
+    (tmp_path/p.CONFIG).unlink()
+    result=subprocess.run([sys.executable,str(ROOT/"pipeline.py"),"scan-tasks"],
+                          cwd=tmp_path,input="{}",text=True,capture_output=True,check=True)
+    assert json.loads(result.stdout)=={"tasks":a["tasks"]}
+    assert p.current_a(tmp_path)==a
+
+
+def test_persisted_configuration_cannot_expand_to_workspace(tmp_path):
+    a=seed(tmp_path)
+    a["config"]["source_roots"]=["."]
+    write(tmp_path,p.STATE+"/a.json",a)
+    with pytest.raises(ValueError,match="Invalid source path"):
+        p.current_a(tmp_path)

@@ -142,9 +142,16 @@ def validate_source_path(entry):
         raise ValueError(f"Invalid source path: {entry!r}; use a named workspace-relative directory or file, not the workspace root.")
 
 
-def config(workspace):
+def config(workspace, overrides=None):
+    """Read optional legacy settings; explicit Phase A arguments take precedence."""
     path = safe(workspace, CONFIG, missing=True)
     user = load(workspace, CONFIG) if path.exists() else {}
+    if not isinstance(user, dict) or set(user) - DEFAULT.keys():
+        raise ValueError("Unknown source-knowledge config fields.")
+    return normalize_config({**user, **(overrides or {})})
+
+
+def normalize_config(user):
     if not isinstance(user, dict) or set(user) - DEFAULT.keys():
         raise ValueError("Unknown source-knowledge config fields.")
     cfg = {**DEFAULT, **user}
@@ -371,8 +378,8 @@ def chunks(lines):
         yield start, start + len(batch)-1, batch
 
 
-def inventory(workspace):
-    cfg = config(workspace)
+def inventory(workspace, cfg=None):
+    cfg = config(workspace) if cfg is None else normalize_config(cfg)
     scanned = scan(workspace, cfg)
     index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg),
                  "encoding": encoding}
@@ -402,19 +409,24 @@ def inventory(workspace):
     previous = load(workspace, STATE + "/a.json").get("files", {}) if previous_path.exists() else {}
     changes = {"added": sorted(index.keys()-previous.keys()), "removed": sorted(previous.keys()-index.keys()),
                "modified": sorted(p for p in index.keys() & previous.keys() if index[p] != previous[p])}
-    return {"schema": "source.inventory.v3", "config": cfg, "files": index,
+    return {"schema": "source.inventory.v4", "config": cfg, "files": index,
             "fingerprint": digest({"files": index, "scope": {k: cfg[k] for k in ("source_roots","source_files","exclude","include","module_depth","dependency_mode","encodings")}}),
             "changes": changes, "tasks": tasks}
 
 
-def current_a(workspace):
+def inventory_config(workspace):
     a = load(workspace, STATE + "/a.json")
-    cfg = config(workspace)
-    if a["schema"] != "source.inventory.v3":
+    if a.get("schema") != "source.inventory.v4":
         raise ValueError("Unsupported inventory; rerun Phase A.")
-    scope = ("source_roots", "source_files", "exclude", "include", "module_depth", "dependency_mode", "encodings")
-    if any(a["config"][k] != cfg[k] for k in scope):
-        raise ValueError("Source scope changed; rerun Phase A.")
+    stored = a.get("config")
+    cfg = normalize_config(stored)
+    if cfg != stored:
+        raise ValueError("Inventory configuration is incomplete or invalid; rerun Phase A.")
+    return a, cfg
+
+
+def current_a(workspace):
+    a, cfg = inventory_config(workspace)
     scanned = scan(workspace, cfg)
     index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg),
                  "encoding": encoding}
@@ -422,7 +434,7 @@ def current_a(workspace):
     if index != a["files"]:
         raise ValueError("Sources changed since Phase A; rerun Phase A.")
     # Reconstruct the expected task bindings and verify chunk bytes as well.
-    expected = inventory(workspace)
+    expected = inventory(workspace, cfg)
     if a["tasks"] != expected["tasks"] or a["fingerprint"] != expected["fingerprint"]:
         raise ValueError("Inventory task bindings are stale; rerun Phase A.")
     return a
@@ -592,7 +604,7 @@ def checked_registry(workspace):
 
 
 def plan(workspace, mode, knowledge, topics):
-    cfg = config(workspace)
+    _, cfg = inventory_config(workspace)
     by_id = {i["id"]:i for i in knowledge["items"]}
     tasks = []
     version = versions("prompts/write_section.md","schemas/section.json")
@@ -802,9 +814,11 @@ def publish(workspace,mode,knowledge,topics,planned):
     return {"status":"ok","root":target,"files":len(files)-1}
 
 
-def run(workspace, action, mode=None):
+def run(workspace, action, mode=None, *, cfg=None):
     if action=="inventory":
-        return inventory(workspace)
+        return inventory(workspace, cfg)
+    if cfg is not None:
+        raise ValueError("Configuration can only be supplied to Phase A.")
     if action == "scan-tasks":
         return {"tasks":current_a(workspace)["tasks"]}
     if action in ("extract-review","collect"):
@@ -832,11 +846,27 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","collect","topic-tasks","registry","plan","write-tasks","section-review","publish"))
     parser.add_argument("--mode",choices=("okf","docs"))
+    # Static Python-step arguments are supported by the current flow runner.
+    # An explicitly empty list (e.g. --source-files) clears any legacy setting.
+    for field in ("source_roots", "source_files", "exclude", "include"):
+        parser.add_argument("--"+field.replace("_", "-"), nargs="*", default=None)
+    parser.add_argument("--module-depth", type=int)
+    parser.add_argument("--dependency-mode", choices=("module", "global"))
+    parser.add_argument("--language")
+    parser.add_argument("--document-layout", choices=("single", "multi"))
+    parser.add_argument("--encodings", type=json.loads,
+                        help="JSON object mapping workspace-relative patterns to encodings.")
     args=parser.parse_args()
     json.load(sys.stdin)
+    workspace = Path.cwd().resolve()
+    overrides = {field: getattr(args, field) for field in DEFAULT
+                 if getattr(args, field) is not None}
+    if overrides and args.action != "inventory":
+        parser.error("Configuration is only supported for inventory (Phase A).")
     if args.action in ("plan","write-tasks","section-review","publish") and not args.mode:
         parser.error("--mode is required")
-    print(json.dumps(run(Path.cwd().resolve(),args.action,args.mode),ensure_ascii=True))
+    cfg = config(workspace, overrides) if args.action == "inventory" else None
+    print(json.dumps(run(workspace,args.action,args.mode,cfg=cfg),ensure_ascii=True))
 
 
 if __name__=="__main__":
