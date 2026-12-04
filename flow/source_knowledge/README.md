@@ -128,8 +128,12 @@ in source-knowledge.json override the automatic fallback, for example:
 Rules use workspace-relative fnmatch patterns. Conflicting rules or BOMs
 fail explicitly. Supported codecs are UTF-8, UTF-16/32 (including explicit
 endianness), Windows-1252 and ISO-8859-1. No replacement-character decoding
-is used. NUL and unexpected control characters are rejected; this is not a
-universal binary detector. Original bytes are never changed. The inventory
+is used. NUL and unexpected control characters are rejected unless a strict JSON
+parse establishes valid JSON string contents (such as DEL/C1 characters).
+For JSON only, BOM-less UTF-16/32 is also recognized when a complete parse
+succeeds and no explicit encoding rule is configured. This is not a universal
+binary detector. Rejected control characters are reported with the selected
+encoding and first offending Unicode code point. Original bytes are never changed. The inventory
 records the selected codec, hashes original bytes and writes UTF-8 analysis
 chunks with physical CR/LF line numbers. Encoding choices also enter module
 dependency fingerprints. Rerun Phase A after upgrading from inventory v1;

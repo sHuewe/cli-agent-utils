@@ -356,3 +356,35 @@ def test_physical_line_numbers_preserved():
     assert p.source_lines("a\u2028b\r\nc\rd\n")==["a\u2028b","c","d"]
     assert p.source_lines("")==[]
     assert p.source_lines("\n")==[""]
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"])
+def test_json_unicode_without_bom_and_valid_control_contents(tmp_path, encoding):
+    path=tmp_path/"response.json"
+    text='{"text":"a\u007fb\u0085c"}'
+    path.write_bytes(text.encode(encoding))
+    a=p.inventory(tmp_path)
+    assert a["files"]["response.json"]["encoding"]==encoding
+    assert a["files"]["response.json"]["sha256"]==p.digest(path.read_bytes())
+    chunk=(tmp_path/a["tasks"][0]["chunk"]).read_text(encoding="utf-8")
+    assert chunk=="1: "+text+"\n"
+
+
+@pytest.mark.parametrize("raw", [b'{"text":"a\x00b"}', b'{"text":"a\x01b"}', b'\x00\x01\x02\x03'])
+def test_json_invalid_control_characters_still_rejected(tmp_path, raw):
+    (tmp_path/"response.json").write_bytes(raw)
+    with pytest.raises(ValueError,match="binary|Cannot decode"):
+        p.inventory(tmp_path)
+
+
+def test_json_del_control_in_invalid_json_is_not_accepted(tmp_path):
+    (tmp_path/"response.json").write_bytes(b'not json\x7f')
+    with pytest.raises(ValueError,match="U\\+007F"):
+        p.inventory(tmp_path)
+
+
+def test_json_utf16_without_bom_does_not_override_explicit_encoding(tmp_path):
+    (tmp_path/"response.json").write_bytes('{"text":"test"}'.encode("utf-16-le"))
+    write(tmp_path,p.CONFIG,{"encodings":{"*.json":"utf-8"}})
+    with pytest.raises(ValueError,match="binary"):
+        p.inventory(tmp_path)
