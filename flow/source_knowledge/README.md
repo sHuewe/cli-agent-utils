@@ -138,3 +138,29 @@ records the selected codec, hashes original bytes and writes UTF-8 analysis
 chunks with physical CR/LF line numbers. Encoding choices also enter module
 dependency fingerprints. Rerun Phase A after upgrading from inventory v1;
 existing downstream keys change with the implementation and inventory format.
+
+
+## Selecting source scope
+
+Use the workspace-root `source-knowledge.json` consistently for all phases.
+For example, to analyze only Java sources including tests but not test data:
+
+```json
+{"source_roots": ["src"], "exclude": ["src/test/resources"]}
+```
+
+To include top-level build configuration and documentation, use
+`"source_roots": ["."]` and add exclusions for irrelevant project paths.
+Multiple source roots are supported; all paths are workspace-relative.
+An exact excluded directory prunes its entire subtree; glob patterns
+are also supported. Agent state (`.cli-agent`), common dependency/cache
+directories and build outputs such as `target`, `build`, `dist` and
+`.gradle` are always excluded at any nesting depth, even with include
+patterns or explicit source roots.
+
+The TOML `exclude_paths` setting governs the flow runner's agent access.
+It is not forwarded to the Python script by the current runner's stdin
+envelope. Inventory scope is therefore configured separately here; do not
+assume a TOML-only exclusion prevents inventory from reading a source.
+Keep both settings aligned if you use additional security exclusions.
+After changing source scope rerun Phase A, then the remaining phases.

@@ -47,8 +47,13 @@ def topic_order(topic):
             normalized(topic["title"]), topic["id"])
 SUFFIXES = set(".py .java .kt .kts .go .rs .c .h .cpp .hpp .cs .js .jsx .ts .tsx .vue .svelte .rb .php .swift .scala .sh .ps1 .bat .cmd .sql .proto .graphql .yaml .yml .toml .json .xml .properties .ini .conf .cfg .md .rst .gradle .tf .html .css .scss .dart .lua .r .ex .exs .erl .fs .vb .groovy".split())
 NAMES = {"dockerfile", "makefile", "gemfile", "rakefile", "jenkinsfile", "procfile", "cmakelists.txt", "requirements.txt", "readme", "license"}
-SKIP = {".git", ".svn", ".hg", ".venv", "venv", "node_modules", "__pycache__", ".pytest_cache",
-        ".mypy_cache", ".ruff_cache", ".idea", ".vscode", "target", "dist", "build", "coverage",
+# Never inventory agent state, VCS metadata, dependency trees or common build caches,
+# even when explicitly selected by source_roots/include patterns.
+SKIP = {".cli-agent", ".git", ".svn", ".hg", ".venv", "venv", "node_modules",
+        "__pycache__", "__pypackages__", ".pytest_cache", ".mypy_cache", ".ruff_cache",
+        ".hypothesis", ".tox", ".nox", ".eggs", ".cache", ".gradle", ".next", ".nuxt",
+        ".turbo", ".parcel-cache", ".angular", ".svelte-kit",
+        ".idea", ".vscode", "target", "dist", "build", "coverage",
         "source-knowledge", "okf-generated", "docs-generated", "okf-v4", "okf-batched",
         "okf-batched-generated-v3"}
 DEFAULT = {"source_roots": ["."], "exclude": [], "include": [], "module_depth": 2,
