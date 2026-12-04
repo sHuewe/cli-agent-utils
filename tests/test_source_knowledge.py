@@ -573,13 +573,13 @@ def test_targeted_review_retries_preserve_valid_checkpoints(tmp_path):
     assert first["scan_key"]==bad["scan_key"]
     assert first["previous_review"].endswith(bad["key"]+".json")
     assert first["previous_review_errors"]
-    write(tmp_path,f"{p.STATE}/extraction-reviews/{first['key']}.json",{"status":"unresolved","items":[correct]})
+    write(tmp_path,p.review_path(first),{"status":"unresolved","items":[correct]})
     second=p.review_retry_tasks(tmp_path,a,2)["tasks"][0]
     assert second["key"]!=first["key"]
     assert second["previous_review"].endswith(first["key"]+".json")
     with pytest.raises(ValueError,match="Unresolved extraction reviews"):
         p.collect(tmp_path,a)
-    write(tmp_path,f"{p.STATE}/extraction-reviews/{second['key']}.json",{"status":"ok","items":[correct]})
+    write(tmp_path,p.review_path(second),{"status":"ok","items":[correct]})
     assert len(p.collect(tmp_path,a)["items"])==2
     assert valid_path.read_bytes()==saved
     assert p.review_retry_tasks(tmp_path,a,1)["tasks"]==retry
@@ -607,7 +607,7 @@ def test_failed_reviews_report_all_remaining_chunks(tmp_path):
         write(tmp_path,f"{p.STATE}/extraction-reviews/{task['key']}.json",{"status":"unresolved","items":[]})
     for n in (1,2):
         for task in p.review_retry_tasks(tmp_path,a,n)["tasks"]:
-            write(tmp_path,f"{p.STATE}/extraction-reviews/{task['key']}.json",{"status":"unresolved","items":[]})
+            write(tmp_path,p.review_path(task),{"status":"unresolved","items":[]})
     with pytest.raises(ValueError) as err:
         p.collect(tmp_path,a)
     message=str(err.value)

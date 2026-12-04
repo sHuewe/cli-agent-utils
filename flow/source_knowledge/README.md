@@ -196,3 +196,28 @@ option with no values clears the corresponding legacy list. The shipped TOML
 explicitly sets all four scope lists. All effective settings are persisted in
 inventory v4, including language and document layout. Changing legacy settings
 or Phase A arguments has no effect on later phases until Phase A is rerun.
+
+## Recovering source review failures
+
+Phase B forwards invalid extraction proposals to the independent reviewer with
+explicit deterministic validation diagnostics. A proposal is never accepted as
+verified knowledge. Reviews with unresolved status, invalid structure or bad
+source ranges are retried in up to two targeted rounds. Valid review checkpoints
+are retained. Each retry has its own content-addressed key and output directory,
+and is bound to the previous failed response and its diagnostics. Collection
+accepts only strictly validated successful reviews, and reports all remaining
+failed chunks and exact checkpoint paths if retries are exhausted. No source
+ranges are automatically shifted or clamped. For a further manual retry, inspect
+and move aside only the identified last-round checkpoint, then rerun Phase B.
+
+Implementation revisions are now stage-specific; maintainers must bump the
+relevant entries in STAGE_REVISIONS when changing deterministic semantics,
+including shared helper changes. Actual task prompt/schema hashes remain part
+of the keys. The extraction revision initially preserves the previous v4
+implementation hash (LF and known CRLF checkout variant) so that an unchanged
+inventory and extraction checkpoints from the preceding release are reusable.
+For that upgrade, rerun Phase B directly; Phase A is not needed if the existing
+inventory validates. Earlier or locally modified implementation versions, or
+changed extraction prompt/schema bytes, may require a new Phase A. New review
+keys are expected for this review-contract change. No automatic deletion of
+checkpoints is performed.

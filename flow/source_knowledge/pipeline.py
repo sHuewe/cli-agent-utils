@@ -555,9 +555,15 @@ def extraction_review_tasks(workspace, a):
     return {"tasks": tasks}
 
 
+def review_path(task):
+    if "review_round" in task:
+        return f"{STATE}/extraction-review-retries/{task['review_round']}/{task['key']}.json"
+    return f"{STATE}/extraction-reviews/{task['key']}.json"
+
+
 def review_outcome(workspace, task, source_task):
     """Only a successful, strictly validated review may contribute facts."""
-    rel = f"{STATE}/extraction-reviews/{task['key']}.json"
+    rel = review_path(task)
     path = safe(workspace, rel, missing=True)
     if not path.exists():
         return None, [f"Missing review checkpoint: {rel}"], None, None
@@ -614,7 +620,7 @@ def collect(workspace, a):
                 break
             if n == MAX_REVIEW_RETRIES:
                 failures.append(f"{task['path']} ({task['start']}..{task['end']}), "
-                                f"checkpoint {STATE}/extraction-reviews/{task['key']}.json: "
+                                f"checkpoint {review_path(task)}: "
                                 + "; ".join(errors))
                 break
             task = retry_review_task(initial, task, errors, rel, sha, n+1)
