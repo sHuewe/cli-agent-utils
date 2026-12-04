@@ -8,23 +8,31 @@ prompt support (cli-agent PR #331 or later).
 
 Copy the flow directory together with the existing flow/okf/v4 Python helpers
 into the project workspace (or use the repository itself as workspace).
-Optional workspace-root source-knowledge.json:
-```json
-{
-  "source_roots": ["."],
-  "include": [],
-  "exclude": ["**/generated/**", "vendor/**"],
-  "module_depth": 2,
-  "dependency_mode": "module",
-  "language": "en",
-  "document_layout": "single"
-}
+Configure source scope directly in `phase-a.toml`, in the inventory step's
+`[steps.python_script]` table:
+
+```toml
+args = [
+    "inventory",
+    "--source-roots", "src",
+    "--source-files", "pom.xml",
+    "--exclude", "src/test/resources",
+    "--include",
+]
 ```
-Default source discovery includes common source, build, config and Markdown
-files, excludes known build/cache/generated directories, the pipeline itself
-(`flow/source_knowledge`) and its required `flow/okf/v4` helpers, and obvious
-secret filenames. Both infrastructure exclusions also apply when using include
-patterns or explicitly selecting a source root. Review scope explicitly; this is NOT a secret
+
+The example explicitly selects `pom.xml`; omit that argument value if the file
+does not exist. The shipped TOML selects only `src` and no individual files.
+No separate configuration file is required. Phase A persists the effective
+configuration in its inventory; subsequent phases use that configuration,
+not the current TOML or optional legacy JSON settings. Rerun Phase A after
+changing configuration.
+Default source discovery is restricted to the named `src/` input directory.
+Only configured source roots and explicitly listed files are considered;
+the workspace itself is never recursively scanned. The entire workspace-root
+`flow/` directory, known build/cache/generated directories and obvious secret
+filenames are excluded even when explicitly selected. Remove the example
+`pom.xml` entry if it does not exist in your project. Review scope explicitly; this is NOT a secret
 scanner. Do not send sensitive source to an unapproved model. Selected oversized files, long lines, undecodable text or unexpected
 control characters fail explicitly rather than being silently truncated. Use include/exclude patterns or split inputs. Symlinks and
 junctions are not traversed. Use one process per workspace.
@@ -142,16 +150,29 @@ existing downstream keys change with the implementation and inventory format.
 
 ## Selecting source scope
 
-Use the workspace-root `source-knowledge.json` consistently for all phases.
-For example, to analyze only Java sources including tests but not test data:
+Use the inventory step's static Python arguments in Phase A. For example,
+to analyze Java source directories and exclude test data:
 
-```json
-{"source_roots": ["src"], "exclude": ["src/test/resources"]}
+```toml
+args = ["inventory", "--source-roots", "src", "--source-files", "--exclude", "src/test/resources", "--include"]
 ```
 
-To include top-level build configuration and documentation, use
-`"source_roots": ["."]` and add exclusions for irrelevant project paths.
-Multiple source roots are supported; all paths are workspace-relative.
+The default is `source_roots: ["src"]` and `source_files: []`. If `src` does
+not exist, configure the actual source directories; there is no fallback to
+scanning the workspace. Multiple named source roots are supported. Add
+individual files, such as top-level build configuration and README files,
+using `--source-files` (each named file must exist), for example:
+
+```toml
+args = ["inventory", "--source-roots", "backend/src", "frontend/src", "--source-files", "pom.xml", "README.md", "--exclude", "--include"]
+```
+
+For projects with only top-level source files, specify `--source-roots` without values and
+list those files explicitly. All paths are workspace-relative, exact names;
+`.` and traversal/absolute paths are rejected. The workspace-root `flow/`
+subtree is reserved for copied pipeline infrastructure and cannot be selected
+as either a root or a file. Include/exclude patterns refine the selected inputs,
+not the entire workspace. Explicit files must also satisfy the file filters.
 An exact excluded directory prunes its entire subtree; glob patterns
 are also supported. Agent state (`.cli-agent`), common dependency/cache
 directories and build outputs such as `target`, `build`, `dist` and
@@ -163,4 +184,15 @@ It is not forwarded to the Python script by the current runner's stdin
 envelope. Inventory scope is therefore configured separately here; do not
 assume a TOML-only exclusion prevents inventory from reading a source.
 Keep both settings aligned if you use additional security exclusions.
-After changing source scope rerun Phase A, then the remaining phases.
+After changing source scope or upgrading from older inventory versions, rerun Phase A,
+then the remaining phases. Old `source_roots: ["."]` configurations must be
+replaced with named directories and/or explicit files.
+
+Additional Phase A arguments: `--module-depth`, `--dependency-mode`,
+`--language`, `--document-layout` and `--encodings` (a JSON object string).
+Optional legacy `source-knowledge.json` settings remain supported for options
+not supplied as script arguments. Explicit arguments take precedence; a list
+option with no values clears the corresponding legacy list. The shipped TOML
+explicitly sets all four scope lists. All effective settings are persisted in
+inventory v4, including language and document layout. Changing legacy settings
+or Phase A arguments has no effect on later phases until Phase A is rerun.

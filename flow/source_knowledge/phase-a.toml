@@ -14,5 +14,15 @@ output = "source-knowledge/state/a.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["inventory"]
+# Configure the input scope here, relative to the workspace.
+# Each list option accepts zero or more values.
+# Example: "--source-files", "pom.xml", "README.md",
+# Example: "--exclude", "src/test/resources",
+args = [
+    "inventory",
+    "--source-roots", "src",
+    "--source-files",
+    "--exclude",
+    "--include",
+]
 timeout_seconds = 600

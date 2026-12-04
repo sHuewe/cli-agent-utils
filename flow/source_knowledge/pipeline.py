@@ -56,7 +56,7 @@ SKIP = {".cli-agent", ".git", ".svn", ".hg", ".venv", "venv", "node_modules",
         ".idea", ".vscode", "target", "dist", "build", "coverage",
         "source-knowledge", "okf-generated", "docs-generated", "okf-v4", "okf-batched",
         "okf-batched-generated-v3"}
-DEFAULT = {"source_roots": ["."], "exclude": [], "include": [], "module_depth": 2,
+DEFAULT = {"source_roots": ["src"], "source_files": [], "exclude": [], "include": [], "module_depth": 2,
            "dependency_mode": "module", "language": "en", "document_layout": "single",
            "encodings": {}}
 MAX_FILE = 2_000_000
@@ -131,17 +131,39 @@ def put_immutable(workspace, rel, data):
             os.unlink(name)
 
 
-def config(workspace):
+def validate_source_path(entry):
+    # An explicit source path must never mean the whole workspace, a glob,
+    # an alternate data stream or a Windows-normalized alias of "."/"..".
+    if (not isinstance(entry, str) or not entry or "\\" in entry
+            or PureWindowsPath(entry).drive or entry.startswith("/")
+            or any(char in entry for char in ':*?[]\x00')
+            or any(not part or part in (".", "..") or part.endswith((".", " "))
+                   for part in entry.split("/"))):
+        raise ValueError(f"Invalid source path: {entry!r}; use a named workspace-relative directory or file, not the workspace root.")
+
+
+def config(workspace, overrides=None):
+    """Read optional legacy settings; explicit Phase A arguments take precedence."""
     path = safe(workspace, CONFIG, missing=True)
     user = load(workspace, CONFIG) if path.exists() else {}
     if not isinstance(user, dict) or set(user) - DEFAULT.keys():
         raise ValueError("Unknown source-knowledge config fields.")
+    return normalize_config({**user, **(overrides or {})})
+
+
+def normalize_config(user):
+    if not isinstance(user, dict) or set(user) - DEFAULT.keys():
+        raise ValueError("Unknown source-knowledge config fields.")
     cfg = {**DEFAULT, **user}
-    for field in ("source_roots", "exclude", "include"):
+    for field in ("source_roots", "source_files", "exclude", "include"):
         if not isinstance(cfg[field], list) or any(not isinstance(x, str) or not x for x in cfg[field]):
             raise ValueError(f"Invalid config list: {field}")
-    if not cfg["source_roots"] or type(cfg["module_depth"]) is not int or not 1 <= cfg["module_depth"] <= 8:
-        raise ValueError("Invalid source roots/module_depth.")
+    if not cfg["source_roots"] and not cfg["source_files"]:
+        raise ValueError("Configure at least one source_roots directory or source_files entry.")
+    for entry in cfg["source_roots"] + cfg["source_files"]:
+        validate_source_path(entry)
+    if type(cfg["module_depth"]) is not int or not 1 <= cfg["module_depth"] <= 8:
+        raise ValueError("Invalid module_depth.")
     if cfg["dependency_mode"] not in ("module", "global") or cfg["document_layout"] not in ("single", "multi"):
         raise ValueError("Invalid dependency_mode/document_layout.")
     if not isinstance(cfg["language"], str) or not 1 <= len(cfg["language"]) <= 40:
@@ -179,8 +201,8 @@ def selected(rel, cfg):
 
 def excluded_dir(rel, name, cfg):
     return (name.casefold() in SKIP or name.startswith(".phase-b-")
-            # Both directories are shipped as pipeline infrastructure, not source.
-            or rel.casefold() in {"flow/source_knowledge", "flow/okf/v4"}
+            # The entire workspace-root flow directory is pipeline infrastructure.
+            or rel.casefold() == "flow"
             or any(fnmatch.fnmatchcase(rel, p) or fnmatch.fnmatchcase(rel + "/", p) for p in cfg["exclude"]))
 
 
@@ -272,33 +294,61 @@ def source_lines(text):
 
 def scan(workspace, cfg):
     result = {}
+
+    def excluded_ancestor(rel, *, directory):
+        parts = rel.split("/")
+        if not directory:
+            parts = parts[:-1]
+        return any(excluded_dir("/".join(parts[:i+1]), part, cfg)
+                   for i, part in enumerate(parts))
+
+    def add(rel, *, explicit=False):
+        if rel in result:
+            return
+        if not selected(rel, cfg):
+            if explicit:
+                raise ValueError(f"Explicit source file is excluded or unsupported: {rel}")
+            return
+        path = safe(workspace, rel)
+        st = path.lstat()
+        if unsafe(st) or not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"Selected source is not a regular file: {rel}")
+        if st.st_size > MAX_FILE:
+            raise ValueError(f"Selected source exceeds {MAX_FILE} bytes: {rel}; exclude explicitly or split.")
+        raw = path.read_bytes()
+        if len(raw) > MAX_FILE:
+            raise ValueError(f"Selected source exceeds size limit: {rel}")
+        text, encoding = decode_source(raw, rel, cfg)
+        result[rel] = (digest(raw), source_lines(text), encoding)
+
+    # Validate all explicitly configured inputs before reading any sources.
+    roots = []
     for entry in cfg["source_roots"]:
-        start = workspace if entry == "." else safe(workspace, entry)
-        if not start.is_dir():
-            raise ValueError(f"Source root must be a directory: {entry}")
-        if entry != "." and any(excluded_dir("/".join(entry.split("/")[:i+1]), part, cfg)
-                                for i, part in enumerate(entry.split("/"))):
+        validate_source_path(entry)
+        if excluded_ancestor(entry, directory=True):
             raise ValueError(f"Source root is excluded: {entry}")
+        start = safe(workspace, entry, missing=True)
+        if not start.is_dir():
+            raise ValueError(f"Source root must be an existing directory: {entry}; configure source_roots in {CONFIG}.")
+        roots.append(start)
+    for entry in cfg["source_files"]:
+        validate_source_path(entry)
+        if excluded_ancestor(entry, directory=False) or not selected(entry, cfg):
+            raise ValueError(f"Explicit source file is excluded or unsupported: {entry}")
+        path = safe(workspace, entry, missing=True)
+        if not path.is_file():
+            raise ValueError(f"Explicit source file must be an existing file: {entry}")
+
+    for start in roots:
         for folder, dirs, names in os.walk(start, followlinks=False):
             here = Path(folder)
             dirs[:] = sorted(n for n in dirs if not excluded_dir(
                 (here/n).relative_to(workspace).as_posix(), n, cfg)
                 and not unsafe((here/n).lstat()))
             for name in sorted(names):
-                path = here / name
-                rel = path.relative_to(workspace).as_posix()
-                if rel in result or not selected(rel, cfg):
-                    continue
-                st = path.lstat()
-                if unsafe(st) or not stat.S_ISREG(st.st_mode):
-                    raise ValueError(f"Selected source is not a regular file: {rel}")
-                if st.st_size > MAX_FILE:
-                    raise ValueError(f"Selected source exceeds {MAX_FILE} bytes: {rel}; exclude explicitly or split.")
-                raw = safe(workspace, rel).read_bytes()
-                if len(raw) > MAX_FILE:
-                    raise ValueError(f"Selected source exceeds size limit: {rel}")
-                text, encoding = decode_source(raw, rel, cfg)
-                result[rel] = (digest(raw), source_lines(text), encoding)
+                add((here/name).relative_to(workspace).as_posix())
+    for entry in cfg["source_files"]:
+        add(entry, explicit=True)
     if not result:
         raise ValueError("No selected source files.")
     return dict(sorted(result.items()))
@@ -328,8 +378,8 @@ def chunks(lines):
         yield start, start + len(batch)-1, batch
 
 
-def inventory(workspace):
-    cfg = config(workspace)
+def inventory(workspace, cfg=None):
+    cfg = config(workspace) if cfg is None else normalize_config(cfg)
     scanned = scan(workspace, cfg)
     index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg),
                  "encoding": encoding}
@@ -359,19 +409,24 @@ def inventory(workspace):
     previous = load(workspace, STATE + "/a.json").get("files", {}) if previous_path.exists() else {}
     changes = {"added": sorted(index.keys()-previous.keys()), "removed": sorted(previous.keys()-index.keys()),
                "modified": sorted(p for p in index.keys() & previous.keys() if index[p] != previous[p])}
-    return {"schema": "source.inventory.v2", "config": cfg, "files": index,
-            "fingerprint": digest({"files": index, "scope": {k: cfg[k] for k in ("source_roots","exclude","include","module_depth","dependency_mode","encodings")}}),
+    return {"schema": "source.inventory.v4", "config": cfg, "files": index,
+            "fingerprint": digest({"files": index, "scope": {k: cfg[k] for k in ("source_roots","source_files","exclude","include","module_depth","dependency_mode","encodings")}}),
             "changes": changes, "tasks": tasks}
 
 
-def current_a(workspace):
+def inventory_config(workspace):
     a = load(workspace, STATE + "/a.json")
-    cfg = config(workspace)
-    if a["schema"] != "source.inventory.v2":
+    if a.get("schema") != "source.inventory.v4":
         raise ValueError("Unsupported inventory; rerun Phase A.")
-    scope = ("source_roots", "exclude", "include", "module_depth", "dependency_mode", "encodings")
-    if any(a["config"][k] != cfg[k] for k in scope):
-        raise ValueError("Source scope changed; rerun Phase A.")
+    stored = a.get("config")
+    cfg = normalize_config(stored)
+    if cfg != stored:
+        raise ValueError("Inventory configuration is incomplete or invalid; rerun Phase A.")
+    return a, cfg
+
+
+def current_a(workspace):
+    a, cfg = inventory_config(workspace)
     scanned = scan(workspace, cfg)
     index = {p: {"sha256": sha, "line_count": len(lines), "module": module(p, cfg),
                  "encoding": encoding}
@@ -379,7 +434,7 @@ def current_a(workspace):
     if index != a["files"]:
         raise ValueError("Sources changed since Phase A; rerun Phase A.")
     # Reconstruct the expected task bindings and verify chunk bytes as well.
-    expected = inventory(workspace)
+    expected = inventory(workspace, cfg)
     if a["tasks"] != expected["tasks"] or a["fingerprint"] != expected["fingerprint"]:
         raise ValueError("Inventory task bindings are stale; rerun Phase A.")
     return a
@@ -549,7 +604,7 @@ def checked_registry(workspace):
 
 
 def plan(workspace, mode, knowledge, topics):
-    cfg = config(workspace)
+    _, cfg = inventory_config(workspace)
     by_id = {i["id"]:i for i in knowledge["items"]}
     tasks = []
     version = versions("prompts/write_section.md","schemas/section.json")
@@ -759,9 +814,11 @@ def publish(workspace,mode,knowledge,topics,planned):
     return {"status":"ok","root":target,"files":len(files)-1}
 
 
-def run(workspace, action, mode=None):
+def run(workspace, action, mode=None, *, cfg=None):
     if action=="inventory":
-        return inventory(workspace)
+        return inventory(workspace, cfg)
+    if cfg is not None:
+        raise ValueError("Configuration can only be supplied to Phase A.")
     if action == "scan-tasks":
         return {"tasks":current_a(workspace)["tasks"]}
     if action in ("extract-review","collect"):
@@ -789,11 +846,27 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","collect","topic-tasks","registry","plan","write-tasks","section-review","publish"))
     parser.add_argument("--mode",choices=("okf","docs"))
+    # Static Python-step arguments are supported by the current flow runner.
+    # An explicitly empty list (e.g. --source-files) clears any legacy setting.
+    for field in ("source_roots", "source_files", "exclude", "include"):
+        parser.add_argument("--"+field.replace("_", "-"), nargs="*", default=None)
+    parser.add_argument("--module-depth", type=int)
+    parser.add_argument("--dependency-mode", choices=("module", "global"))
+    parser.add_argument("--language")
+    parser.add_argument("--document-layout", choices=("single", "multi"))
+    parser.add_argument("--encodings", type=json.loads,
+                        help="JSON object mapping workspace-relative patterns to encodings.")
     args=parser.parse_args()
     json.load(sys.stdin)
+    workspace = Path.cwd().resolve()
+    overrides = {field: getattr(args, field) for field in DEFAULT
+                 if getattr(args, field) is not None}
+    if overrides and args.action != "inventory":
+        parser.error("Configuration is only supported for inventory (Phase A).")
     if args.action in ("plan","write-tasks","section-review","publish") and not args.mode:
         parser.error("--mode is required")
-    print(json.dumps(run(Path.cwd().resolve(),args.action,args.mode),ensure_ascii=True))
+    cfg = config(workspace, overrides) if args.action == "inventory" else None
+    print(json.dumps(run(workspace,args.action,args.mode,cfg=cfg),ensure_ascii=True))
 
 
 if __name__=="__main__":
