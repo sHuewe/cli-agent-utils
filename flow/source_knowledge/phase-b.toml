@@ -16,7 +16,7 @@ output = "source-knowledge/state/scan-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["scan-tasks"]
+args = ["scan-tasks", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
@@ -29,10 +29,10 @@ prompt_file = "flow/source_knowledge/prompts/extract.md"
 output_schema = "flow/source_knowledge/schemas/items.json"
 output = "source-knowledge/state/extractions/${iteration.id}.json"
 overwrite_output = false
-workspace_access = "read"
+workspace_access = "none"
 response_format = "json"
 [steps.tool_policy]
-allowed_tools = ["os__read_file"]
+allowed_tools = []
 [steps.vars]
 task = "${item}"
 
@@ -42,7 +42,7 @@ output = "source-knowledge/state/extract-review-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["extract-review"]
+args = ["extract-review", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
@@ -55,10 +55,10 @@ prompt_file = "flow/source_knowledge/prompts/review_items.md"
 output_schema = "flow/source_knowledge/schemas/items-review.json"
 output = "source-knowledge/state/extraction-reviews/${iteration.id}.json"
 overwrite_output = false
-workspace_access = "read"
+workspace_access = "none"
 response_format = "json"
 [steps.tool_policy]
-allowed_tools = ["os__read_file"]
+allowed_tools = []
 [steps.vars]
 task = "${item}"
 
@@ -69,7 +69,7 @@ output = "source-knowledge/state/review-retry-1-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["review-retry", "--review-round", "1"]
+args = ["review-retry", "--review-round", "1", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
@@ -82,10 +82,10 @@ prompt_file = "flow/source_knowledge/prompts/review_items.md"
 output_schema = "flow/source_knowledge/schemas/items-review.json"
 output = "source-knowledge/state/extraction-review-retries/1/${iteration.id}.json"
 overwrite_output = false
-workspace_access = "read"
+workspace_access = "none"
 response_format = "json"
 [steps.tool_policy]
-allowed_tools = ["os__read_file"]
+allowed_tools = []
 [steps.vars]
 task = "${item}"
 
@@ -96,7 +96,7 @@ output = "source-knowledge/state/review-retry-2-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["review-retry", "--review-round", "2"]
+args = ["review-retry", "--review-round", "2", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
@@ -109,10 +109,10 @@ prompt_file = "flow/source_knowledge/prompts/review_items.md"
 output_schema = "flow/source_knowledge/schemas/items-review.json"
 output = "source-knowledge/state/extraction-review-retries/2/${iteration.id}.json"
 overwrite_output = false
-workspace_access = "read"
+workspace_access = "none"
 response_format = "json"
 [steps.tool_policy]
-allowed_tools = ["os__read_file"]
+allowed_tools = []
 [steps.vars]
 task = "${item}"
 

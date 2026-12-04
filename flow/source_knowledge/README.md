@@ -53,7 +53,7 @@ linked from index.md). All analysis state is under source-knowledge/state.
 A inventories and chunks, B independently reviews source claims, C groups
 bounded batches into a shared topic registry, D creates per-format plans,
 E independently reviews/repairs each section and publishes Python-generated
-navigation and source references. LLMs have read-only access. Stable task keys
+navigation and source references. LLMs have no workspace or tool access. Stable task keys
 bind prompts, schema, source content, module context and prior responses.
 No model writes Markdown, YAML, IDs or output paths.
 
@@ -212,8 +212,7 @@ and move aside only the identified last-round checkpoint, then rerun Phase B.
 
 Implementation revisions are now stage-specific; maintainers must bump the
 relevant entries in STAGE_REVISIONS when changing deterministic semantics,
-including shared helper changes. Actual task prompt/schema hashes remain part
-of the keys. The extraction revision initially preserves the previous v4
+including shared helper changes. Task prompt/schema fingerprints remain part of the keys. The extraction revision initially preserves the previous v4
 implementation hash (LF and known CRLF checkout variant) so that an unchanged
 inventory and extraction checkpoints from the preceding release are reusable.
 For that upgrade, rerun Phase B directly; Phase A is not needed if the existing
@@ -221,3 +220,33 @@ inventory validates. Earlier or locally modified implementation versions, or
 changed extraction prompt/schema bytes, may require a new Phase A. New review
 keys are expected for this review-contract change. No automatic deletion of
 checkpoints is performed.
+
+## Model input scope and direct context
+
+All model steps run with `workspace_access = "none"` and
+`allowed_tools = []`. Python deterministically loads the exact assigned
+inputs when preparing execution tasks (`--inline-context`). The existing
+foreach variable supplies these values as structured JSON in `task.context`,
+so no model calls to os__read_file are needed.
+
+| Step | Context fields |
+| --- | --- |
+| B extract | chunk (numbered source text) |
+| B review / targeted retry | chunk, proposal, previous_review (retry only, if available) |
+| C group | payload |
+| E write (both modes) | payload |
+| E review (both modes) | payload, draft |
+
+The task metadata is authoritative for scope. The inline context is untrusted
+reference data, not instructions. Source paths and evidence references are
+attribution metadata. Only the assigned data is supplied to each iteration.
+Evidence ranges still use the printed absolute source line labels.
+
+Execution-facing task lists now contain inline data and may be larger on
+disk; the runner's existing structured-output limits still apply. Canonical
+task generation, inventory fingerprints and deterministic collection are
+unchanged. Exact known transport-only prompt substitutions preserve prior
+checkpoint fingerprints; other prompt edits still change them. System-prompt
+changes do not invalidate checkpoints. Resume by rerunning the affected
+phase; existing valid model outputs are reused. The new flow files, prompts
+and Python helper must be updated together. No cli-agent update is required.

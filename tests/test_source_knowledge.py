@@ -111,7 +111,7 @@ def test_flow_layout_and_schemas():
             if "output_schema" in step:
                 schema=Path(__file__).resolve().parents[1]/step["output_schema"]
                 jsonschema.Draft202012Validator.check_schema(json.loads(schema.read_text()))
-                assert step["workspace_access"]=="read"
+                assert step["workspace_access"]=="none"
                 assert step["overwrite_output"] is False
 
 
@@ -613,3 +613,90 @@ def test_failed_reviews_report_all_remaining_chunks(tmp_path):
     message=str(err.value)
     assert "src/a/main.py" in message and "src/b/main.py" in message
     assert "checkpoint" in message
+
+
+def test_source_model_steps_have_minimal_workspace_tool_policy():
+    for path in ROOT.rglob("*.toml"):
+        flow = tomllib.loads(path.read_text(encoding="utf-8"))
+        for step in flow["steps"]:
+            if "prompt_file" not in step:
+                continue
+            assert step["workspace_access"] == "none"
+            assert step["tool_policy"]["allowed_tools"] == []
+            assert not step.get("with_mcp")
+            assert not step.get("with_data")
+            assert not step.get("add_web_context")
+
+
+def test_all_model_preparation_steps_inline_the_context():
+    for path in ROOT.rglob("*.toml"):
+        flow=tomllib.loads(path.read_text(encoding="utf-8"))
+        steps={step["id"]:step for step in flow["steps"]}
+        for step in steps.values():
+            if "prompt_file" not in step:
+                continue
+            producer=steps[step["foreach"].split(".")[1]]
+            args=producer["python_script"]["args"]
+            assert args[0] in p.INLINE_CONTEXT_FIELDS
+            assert "--inline-context" in args
+
+
+@pytest.mark.parametrize("mode",["okf","docs"])
+def test_inline_model_context_preserves_keys_and_delivers_only_assigned_data(tmp_path,mode):
+    a,k,t=ready(tmp_path)
+    for action,canonical in [
+        ("scan-tasks",{"tasks":a["tasks"]}),
+        ("extract-review",p.extraction_review_tasks(tmp_path,a)),
+        ("topic-tasks",p.topic_tasks(tmp_path,k)),
+        ("write-tasks",{"tasks":p.plan(tmp_path,mode,k,t)["tasks"]}),
+    ]:
+        enriched=p.inline_model_context(tmp_path,action,canonical)
+        for old,new in zip(canonical["tasks"],enriched["tasks"]):
+            assert {key:value for key,value in new.items() if key!="context"}==old
+            assert set(new["context"])==set(p.INLINE_CONTEXT_FIELDS[action])
+            for field,value in new["context"].items():
+                if field=="chunk":
+                    assert value==(tmp_path/old[field]).read_bytes().decode("utf-8")
+                else:
+                    assert value==p.load(tmp_path,old[field])
+    planned=p.plan(tmp_path,mode,k,t)
+    for task in planned["tasks"]:
+        write(tmp_path,f"{p.STATE}/{mode}/drafts/{task['key']}.json",
+              {"body":"A lifecycle function is provided by both source files.","covered_item_ids":task["item_ids"]})
+    review=p.section_review_tasks(tmp_path,mode,planned)
+    enriched=p.inline_model_context(tmp_path,"section-review",review)
+    for old,new in zip(review["tasks"],enriched["tasks"]):
+        assert old["key"]==new["key"]
+        assert new["context"]=={field:p.load(tmp_path,old[field]) for field in ("payload","draft")}
+
+
+def test_inline_retry_context_and_missing_previous_review(tmp_path):
+    a=seed(tmp_path)
+    for task in a["tasks"]:
+        write(tmp_path,f"{p.STATE}/extractions/{task['key']}.json",{"items":[claim(task)]})
+    first=p.extraction_review_tasks(tmp_path,a)["tasks"][0]
+    write(tmp_path,p.review_path(first),{"status":"unresolved","items":[]})
+    retry=p.review_retry_tasks(tmp_path,a,1)
+    enriched=p.inline_model_context(tmp_path,"review-retry",retry)
+    for old,new in zip(retry["tasks"],enriched["tasks"]):
+        assert new["key"]==old["key"]
+        assert new["context"]["previous_review"]==(p.load(tmp_path,old["previous_review"]) if old["previous_review"] else None)
+        assert new["context"]["proposal"]==p.load(tmp_path,old["proposal"])
+
+
+def test_transport_compatibility_only_reverses_known_prompt_changes(tmp_path,monkeypatch):
+    for rel,pairs in p.PROMPT_TRANSPORT_COMPAT.items():
+        current=(ROOT/rel).read_bytes()
+        expected=current
+        for old,new in pairs:
+            assert new.encode() in expected
+            expected=expected.replace(new.encode(),old.encode(),1)
+        assert p.prompt_contract_bytes(ROOT/rel)==expected
+    rel="prompts/extract.md"
+    path=tmp_path/rel
+    path.parent.mkdir()
+    raw=(ROOT/rel).read_bytes()
+    path.write_bytes(raw+b"\nNew semantic requirement.\n")
+    expected=p.prompt_contract_bytes(ROOT/rel)
+    monkeypatch.setattr(p,"ROOT",tmp_path)
+    assert p.prompt_contract_bytes(path)==expected+b"\nNew semantic requirement.\n"

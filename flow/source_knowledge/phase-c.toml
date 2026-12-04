@@ -16,7 +16,7 @@ output = "source-knowledge/state/topic-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["topic-tasks"]
+args = ["topic-tasks", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
@@ -29,10 +29,10 @@ prompt_file = "flow/source_knowledge/prompts/group_topics.md"
 output_schema = "flow/source_knowledge/schemas/topics.json"
 output = "source-knowledge/state/topic-reviews/${iteration.id}.json"
 overwrite_output = false
-workspace_access = "read"
+workspace_access = "none"
 response_format = "json"
 [steps.tool_policy]
-allowed_tools = ["os__read_file"]
+allowed_tools = []
 [steps.vars]
 task = "${item}"
 
