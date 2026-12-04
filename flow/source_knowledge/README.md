@@ -11,7 +11,8 @@ into the project workspace (or use the repository itself as workspace).
 Optional workspace-root source-knowledge.json:
 ```json
 {
-  "source_roots": ["."],
+  "source_roots": ["src"],
+  "source_files": ["pom.xml"],
   "include": [],
   "exclude": ["**/generated/**", "vendor/**"],
   "module_depth": 2,
@@ -20,11 +21,12 @@ Optional workspace-root source-knowledge.json:
   "document_layout": "single"
 }
 ```
-Default source discovery includes common source, build, config and Markdown
-files, excludes known build/cache/generated directories, the pipeline itself
-(`flow/source_knowledge`) and its required `flow/okf/v4` helpers, and obvious
-secret filenames. Both infrastructure exclusions also apply when using include
-patterns or explicitly selecting a source root. Review scope explicitly; this is NOT a secret
+Default source discovery is restricted to the named `src/` input directory.
+Only configured source roots and explicitly listed files are considered;
+the workspace itself is never recursively scanned. The entire workspace-root
+`flow/` directory, known build/cache/generated directories and obvious secret
+filenames are excluded even when explicitly selected. Remove the example
+`pom.xml` entry if it does not exist in your project. Review scope explicitly; this is NOT a secret
 scanner. Do not send sensitive source to an unapproved model. Selected oversized files, long lines, undecodable text or unexpected
 control characters fail explicitly rather than being silently truncated. Use include/exclude patterns or split inputs. Symlinks and
 junctions are not traversed. Use one process per workspace.
@@ -149,9 +151,22 @@ For example, to analyze only Java sources including tests but not test data:
 {"source_roots": ["src"], "exclude": ["src/test/resources"]}
 ```
 
-To include top-level build configuration and documentation, use
-`"source_roots": ["."]` and add exclusions for irrelevant project paths.
-Multiple source roots are supported; all paths are workspace-relative.
+The default is `source_roots: ["src"]` and `source_files: []`. If `src` does
+not exist, configure the actual source directories; there is no fallback to
+scanning the workspace. Multiple named source roots are supported. Add
+individual files, such as top-level build configuration and README files,
+using `source_files` (each named file must exist), for example:
+
+```json
+{"source_roots": ["backend/src", "frontend/src"], "source_files": ["pom.xml", "README.md"]}
+```
+
+For projects with only top-level source files, set `source_roots: []` and
+list those files explicitly. All paths are workspace-relative, exact names;
+`.` and traversal/absolute paths are rejected. The workspace-root `flow/`
+subtree is reserved for copied pipeline infrastructure and cannot be selected
+as either a root or a file. Include/exclude patterns refine the selected inputs,
+not the entire workspace. Explicit files must also satisfy the file filters.
 An exact excluded directory prunes its entire subtree; glob patterns
 are also supported. Agent state (`.cli-agent`), common dependency/cache
 directories and build outputs such as `target`, `build`, `dist` and
@@ -163,4 +178,6 @@ It is not forwarded to the Python script by the current runner's stdin
 envelope. Inventory scope is therefore configured separately here; do not
 assume a TOML-only exclusion prevents inventory from reading a source.
 Keep both settings aligned if you use additional security exclusions.
-After changing source scope rerun Phase A, then the remaining phases.
+After changing source scope or upgrading from inventory v2, rerun Phase A,
+then the remaining phases. Old `source_roots: ["."]` configurations must be
+replaced with named directories and/or explicit files.

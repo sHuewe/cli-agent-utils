@@ -157,12 +157,12 @@ def test_inventory_excludes_pipeline_and_required_helpers(tmp_path, include):
     write(tmp_path, "flow/application.py", "def application(): pass\n")
     write(tmp_path, p.CONFIG, {"include": include})
     result = p.inventory(tmp_path)
-    assert set(result["files"]) == {"src/app.py", "flow/application.py"}
+    assert set(result["files"]) == {"src/app.py"}
     assert {task["path"] for task in result["tasks"]} == set(result["files"])
 
 
 @pytest.mark.parametrize("root", [
-    "flow/source_knowledge", "flow/source_knowledge/system",
+    "flow", "flow/other", "flow/source_knowledge", "flow/source_knowledge/system",
     "flow/okf/v4", "flow/okf/v4/prompts",
 ])
 def test_explicit_source_root_cannot_select_pipeline_infrastructure(tmp_path, root):
@@ -306,19 +306,21 @@ def test_inventory_decodes_source_and_preserves_original_hash(tmp_path,encoding,
 
 
 def test_multiple_legacy_properties_and_windows_punctuation(tmp_path):
+    (tmp_path/"src").mkdir()
     for name,value in [("a","Grüße"),("b","Preis 10 € – gültig")]:
-        path=tmp_path/f"{name}.properties"
+        path=tmp_path/f"src/{name}.properties"
         path.write_bytes(("value="+value).encode("cp1252"))
-    (tmp_path/"utf8.properties").write_text("value=Grüße",encoding="utf-8")
+    (tmp_path/"src/utf8.properties").write_text("value=Grüße",encoding="utf-8")
     a=p.inventory(tmp_path)
     assert len(a["files"])==3
-    assert a["files"]["a.properties"]["encoding"]=="cp1252"
-    assert a["files"]["b.properties"]["encoding"]=="cp1252"
-    assert a["files"]["utf8.properties"]["encoding"]=="utf-8"
+    assert a["files"]["src/a.properties"]["encoding"]=="cp1252"
+    assert a["files"]["src/b.properties"]["encoding"]=="cp1252"
+    assert a["files"]["src/utf8.properties"]["encoding"]=="utf-8"
 
 
 def test_explicit_encoding_rules_and_stale_inventory(tmp_path):
-    path=tmp_path/"mapping.properties"
+    (tmp_path/"src").mkdir()
+    path=tmp_path/"src/mapping.properties"
     path.write_bytes("name=Grüße".encode("latin-1"))
     a=p.inventory(tmp_path)
     write(tmp_path,p.STATE+"/a.json",a)
@@ -326,27 +328,28 @@ def test_explicit_encoding_rules_and_stale_inventory(tmp_path):
     with pytest.raises(ValueError,match="Source scope changed"):
         p.current_a(tmp_path)
     b=p.inventory(tmp_path)
-    assert b["files"]["mapping.properties"]["encoding"]=="iso8859-1"
+    assert b["files"]["src/mapping.properties"]["encoding"]=="iso8859-1"
     assert a["tasks"][0]["key"]!=b["tasks"][0]["key"]
-    assert a["files"]["mapping.properties"]["sha256"]==b["files"]["mapping.properties"]["sha256"]
+    assert a["files"]["src/mapping.properties"]["sha256"]==b["files"]["src/mapping.properties"]["sha256"]
 
 
 @pytest.mark.parametrize("raw",[b"abc\x00def",b"abc\x01def",b"abc\x81def",b"\xff\xfe\x00"])
 def test_binary_or_invalid_bom_not_silently_decoded(tmp_path,raw):
-    (tmp_path/"data.properties").write_bytes(raw)
+    (tmp_path/"src/data.properties").write_bytes(raw)
     with pytest.raises(ValueError,match="binary|Cannot decode"):
         p.inventory(tmp_path)
 
 
 def test_invalid_and_conflicting_encoding_rules(tmp_path):
-    (tmp_path/"a.properties").write_bytes(b"a=b")
+    (tmp_path/"src").mkdir()
+    (tmp_path/"src/a.properties").write_bytes(b"a=b")
     write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"base64_codec"}})
     with pytest.raises(ValueError,match="Unsupported encoding"):
         p.inventory(tmp_path)
-    write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"cp1252","a.*":"latin-1"}})
+    write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"cp1252","src/a.*":"latin-1"}})
     with pytest.raises(ValueError,match="Conflicting encoding"):
         p.inventory(tmp_path)
-    (tmp_path/"a.properties").write_bytes("a=b".encode("utf-16"))
+    (tmp_path/"src/a.properties").write_bytes("a=b".encode("utf-16"))
     write(tmp_path,p.CONFIG,{"encodings":{"*.properties":"cp1252"}})
     with pytest.raises(ValueError,match="contradicts BOM"):
         p.inventory(tmp_path)
@@ -360,31 +363,35 @@ def test_physical_line_numbers_preserved():
 
 @pytest.mark.parametrize("encoding", ["utf-8", "utf-16-le", "utf-16-be", "utf-32-le", "utf-32-be"])
 def test_json_unicode_without_bom_and_valid_control_contents(tmp_path, encoding):
-    path=tmp_path/"response.json"
+    (tmp_path/"src").mkdir()
+    path=tmp_path/"src/response.json"
     text='{"text":"a\u007fb\u0085c"}'
     path.write_bytes(text.encode(encoding))
     a=p.inventory(tmp_path)
-    assert a["files"]["response.json"]["encoding"]==encoding
-    assert a["files"]["response.json"]["sha256"]==p.digest(path.read_bytes())
+    assert a["files"]["src/response.json"]["encoding"]==encoding
+    assert a["files"]["src/response.json"]["sha256"]==p.digest(path.read_bytes())
     chunk=(tmp_path/a["tasks"][0]["chunk"]).read_text(encoding="utf-8")
     assert chunk=="1: "+text+"\n"
 
 
 @pytest.mark.parametrize("raw", [b'{"text":"a\x00b"}', b'{"text":"a\x01b"}', b'\x00\x01\x02\x03'])
 def test_json_invalid_control_characters_still_rejected(tmp_path, raw):
-    (tmp_path/"response.json").write_bytes(raw)
+    (tmp_path/"src").mkdir()
+    (tmp_path/"src/response.json").write_bytes(raw)
     with pytest.raises(ValueError,match="binary|Cannot decode"):
         p.inventory(tmp_path)
 
 
 def test_json_del_control_in_invalid_json_is_not_accepted(tmp_path):
-    (tmp_path/"response.json").write_bytes(b'not json\x7f')
+    (tmp_path/"src").mkdir()
+    (tmp_path/"src/response.json").write_bytes(b'not json\x7f')
     with pytest.raises(ValueError,match="U\\+007F"):
         p.inventory(tmp_path)
 
 
 def test_json_utf16_without_bom_does_not_override_explicit_encoding(tmp_path):
-    (tmp_path/"response.json").write_bytes('{"text":"test"}'.encode("utf-16-le"))
+    (tmp_path/"src").mkdir()
+    (tmp_path/"src/response.json").write_bytes('{"text":"test"}'.encode("utf-16-le"))
     write(tmp_path,p.CONFIG,{"encodings":{"*.json":"utf-8"}})
     with pytest.raises(ValueError,match="binary"):
         p.inventory(tmp_path)
@@ -393,7 +400,7 @@ def test_json_utf16_without_bom_does_not_override_explicit_encoding(tmp_path):
 @pytest.mark.parametrize("folder", [".cli-agent", "target", ".gradle", ".cache", "node_modules", ".tox", ".next"])
 def test_inventory_excludes_agent_state_and_build_caches(tmp_path, folder):
     write(tmp_path, "src/app.py", "def app(): return True\n")
-    for prefix in ("", "module/"):
+    for prefix in ("src/", "src/module/", ""):
         write(tmp_path, prefix+folder+"/state.json", "ignored")
         # A binary file in an excluded folder must not abort source discovery.
         (tmp_path/(prefix+folder+"/state.json")).write_bytes(b"\x00\x01")
@@ -415,3 +422,68 @@ def test_inventory_source_roots_and_recursive_excludes(tmp_path):
         write(tmp_path,rel,"source")
     write(tmp_path,p.CONFIG,{"source_roots":["src"],"exclude":["src/test/resources"]})
     assert set(p.inventory(tmp_path)["files"])=={"src/main/App.java","src/test/Test.java"}
+
+
+def test_default_source_scope_does_not_read_workspace_siblings(tmp_path, monkeypatch):
+    for rel in ("src/main/App.java", "src/test/Test.java", "flow/old/flow.toml",
+                "flow/other/code.py", "docs/manual.md", "pom.xml", ".cli-agent/project.toml"):
+        write(tmp_path, rel, "source")
+    # Prove that scanning starts at src rather than traversing the workspace.
+    walk = p.os.walk
+    starts = []
+    def checked_walk(path, **kwargs):
+        starts.append(path)
+        assert path == tmp_path/"src"
+        return walk(path, **kwargs)
+    monkeypatch.setattr(p.os, "walk", checked_walk)
+    a = p.inventory(tmp_path)
+    assert starts == [tmp_path/"src"]
+    assert a["config"]["source_roots"] == ["src"]
+    assert set(a["files"]) == {"src/main/App.java", "src/test/Test.java"}
+
+
+def test_named_source_roots_and_explicit_files(tmp_path):
+    for rel in ("backend/src/App.java", "frontend/src/app.ts", "pom.xml",
+                "backend/README.md", "README.md", "flow/other/code.py",
+                "backend/target/generated.java", "unrelated/secret.json"):
+        write(tmp_path, rel, "source")
+    write(tmp_path, p.CONFIG, {
+        "source_roots": ["backend/src", "frontend/src"],
+        "source_files": ["pom.xml", "backend/README.md"],
+    })
+    a = p.inventory(tmp_path)
+    assert set(a["files"]) == {"backend/src/App.java", "frontend/src/app.ts",
+                               "pom.xml", "backend/README.md"}
+    write(tmp_path, p.STATE+"/a.json", a)
+    assert p.current_a(tmp_path) == a
+    write(tmp_path, p.CONFIG, {
+        "source_roots": ["backend/src", "frontend/src"],
+        "source_files": ["pom.xml"],
+    })
+    with pytest.raises(ValueError, match="Source scope changed"):
+        p.current_a(tmp_path)
+
+
+@pytest.mark.parametrize("root", [".", "./", "./src", "src/..", "src/../other", "src/.", "src/ ", "..", "/tmp", "C:/src", "*"])
+def test_workspace_root_and_ambiguous_source_paths_are_rejected(tmp_path, root):
+    write(tmp_path, "src/app.py", "source")
+    write(tmp_path, p.CONFIG, {"source_roots": [root]})
+    with pytest.raises(ValueError, match="Invalid source path"):
+        p.inventory(tmp_path)
+
+
+def test_missing_default_root_requires_explicit_scope(tmp_path):
+    write(tmp_path, "app.py", "source")
+    with pytest.raises(ValueError, match="configure source_roots"):
+        p.inventory(tmp_path)
+    write(tmp_path, p.CONFIG, {"source_roots": [], "source_files": ["app.py"]})
+    assert set(p.inventory(tmp_path)["files"]) == {"app.py"}
+
+
+@pytest.mark.parametrize("rel", ["flow/other/code.py", ".cli-agent/project.toml", "src/target/file.java"])
+def test_explicit_file_cannot_bypass_exclusions(tmp_path, rel):
+    write(tmp_path, "src/app.py", "source")
+    write(tmp_path, rel, "source")
+    write(tmp_path, p.CONFIG, {"source_files": [rel]})
+    with pytest.raises(ValueError, match="Explicit source file is excluded"):
+        p.inventory(tmp_path)
