@@ -8,8 +8,6 @@ requested language. Leave document-level navigation and metadata to Python.
 
 For functional view explain capabilities, sequences, dependencies and configuration for users. For technical view orient developers in the actual implementation, explaining modules, classes/functions, responsibilities, internal relationships and execution/data flow. Write a coherent part of the corresponding documentation, not a symbol catalog.
 
-## Authorized input
-Only task.payload may be opened. The assigned verified Knowledge Items are
-your complete factual basis. Do not read original sources, other sections,
-documentation, plans or extraction checkpoints. Source references are
-attribution metadata, not permission to open referenced files.
+## Assigned input
+Only task.context.payload supplies your verified facts. Do not request
+other sections, original files, plans or checkpoints.

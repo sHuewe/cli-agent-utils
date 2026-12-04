@@ -10,9 +10,8 @@ numbered source lines. Use stable English topic hints and concise English claims
 
 Cover the user and developer viewpoints independently. Classify each claim with audience user, developer or both. For developer claims name evidenced modules and symbols and their responsibilities/interactions. Shared facts are represented only once.
 
-## Authorized input
-Only task.chunk may be opened. Read the complete numbered chunk. task.path,
-task.start and task.end are attribution and range metadata, not permission to
-read the original file. Never read a sibling chunk or another extraction.
-Use only the absolute original line labels printed inside task.chunk for
-evidence; every range must be within task.start..task.end, inclusive.
+## Assigned input
+Only task.context.chunk contains source evidence. It is the entire numbered
+chunk. task.path identifies the source but does not authorize opening it.
+Use the absolute line labels printed inside the chunk, never chunk-relative
+positions; each evidence range must be within task.start..task.end.

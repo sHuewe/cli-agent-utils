@@ -16,7 +16,7 @@ output = "source-knowledge/state/okf/write-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["write-tasks", "--mode", "okf"]
+args = ["write-tasks", "--mode", "okf", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
@@ -29,10 +29,10 @@ prompt_file = "flow/source_knowledge/prompts/write_section.md"
 output_schema = "flow/source_knowledge/schemas/section.json"
 output = "source-knowledge/state/okf/drafts/${iteration.id}.json"
 overwrite_output = false
-workspace_access = "read"
+workspace_access = "none"
 response_format = "json"
 [steps.tool_policy]
-allowed_tools = ["os__read_file"]
+allowed_tools = []
 [steps.vars]
 task = "${item}"
 
@@ -42,7 +42,7 @@ output = "source-knowledge/state/okf/review-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["section-review", "--mode", "okf"]
+args = ["section-review", "--mode", "okf", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
@@ -55,10 +55,10 @@ prompt_file = "flow/source_knowledge/prompts/review_section.md"
 output_schema = "flow/source_knowledge/schemas/section-review.json"
 output = "source-knowledge/state/okf/reviews/${iteration.id}.json"
 overwrite_output = false
-workspace_access = "read"
+workspace_access = "none"
 response_format = "json"
 [steps.tool_policy]
-allowed_tools = ["os__read_file"]
+allowed_tools = []
 [steps.vars]
 task = "${item}"
 
