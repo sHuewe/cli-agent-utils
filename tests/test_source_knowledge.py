@@ -388,3 +388,30 @@ def test_json_utf16_without_bom_does_not_override_explicit_encoding(tmp_path):
     write(tmp_path,p.CONFIG,{"encodings":{"*.json":"utf-8"}})
     with pytest.raises(ValueError,match="binary"):
         p.inventory(tmp_path)
+
+
+@pytest.mark.parametrize("folder", [".cli-agent", "target", ".gradle", ".cache", "node_modules", ".tox", ".next"])
+def test_inventory_excludes_agent_state_and_build_caches(tmp_path, folder):
+    write(tmp_path, "src/app.py", "def app(): return True\n")
+    for prefix in ("", "module/"):
+        write(tmp_path, prefix+folder+"/state.json", "ignored")
+        # A binary file in an excluded folder must not abort source discovery.
+        (tmp_path/(prefix+folder+"/state.json")).write_bytes(b"\x00\x01")
+    write(tmp_path, p.CONFIG, {"include":["*.py","*.json"]})
+    a=p.inventory(tmp_path)
+    assert set(a["files"])=={"src/app.py"}
+
+
+@pytest.mark.parametrize("root", [".cli-agent", "module/target", "module/.gradle"])
+def test_inventory_cannot_explicitly_select_excluded_cache(tmp_path,root):
+    write(tmp_path,root+"/state.json",{})
+    write(tmp_path,p.CONFIG,{"source_roots":[root]})
+    with pytest.raises(ValueError,match="Source root is excluded"):
+        p.inventory(tmp_path)
+
+
+def test_inventory_source_roots_and_recursive_excludes(tmp_path):
+    for rel in ("src/main/App.java","src/test/Test.java","src/test/resources/data.json","other/app.py"):
+        write(tmp_path,rel,"source")
+    write(tmp_path,p.CONFIG,{"source_roots":["src"],"exclude":["src/test/resources"]})
+    assert set(p.inventory(tmp_path)["files"])=={"src/main/App.java","src/test/Test.java"}
