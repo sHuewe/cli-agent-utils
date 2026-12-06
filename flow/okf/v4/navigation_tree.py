@@ -18,8 +18,9 @@ from theme_hierarchy import balanced_sizes, collect_themes, layout, read_hierarc
 LEAF_MAX = 24
 LEAF_MIN = 5
 BRANCH_MAX = 12
-TREE_BATCH = 120
+TREE_BATCH = 24
 TREE_DEPTH = 3
+TREE_EXAMPLES = 3
 DESCRIPTION_BATCH = 20
 VERSION = "okf.navigation.v1"
 
@@ -276,7 +277,7 @@ def _theme_ids(node):
 def _node_rows(nodes, themes):
     return [{"id": node["id"], "title": node["title"], "description": node["description"],
              "theme_count": len(_theme_ids(node)),
-             "examples": [themes[key]["title"][:100] for key in sorted(_theme_ids(node))[:8]]}
+             "examples": [themes[key]["title"][:100] for key in sorted(_theme_ids(node))[:TREE_EXAMPLES]]}
             for node in nodes]
 
 

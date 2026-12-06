@@ -11,7 +11,8 @@ import pytest
 V4 = Path(__file__).resolve().parents[1] / "flow/okf/v4"
 sys.path.insert(0, str(V4))
 from navigation_tree import (
-    BRANCH_MAX, LEAF_MAX, LEAF_MIN, navigation_layout, prepare_navigation,
+    BRANCH_MAX, LEAF_MAX, LEAF_MIN, TREE_BATCH, TREE_EXAMPLES,
+    navigation_layout, prepare_navigation,
     prepare_trees, read_navigation, read_trees, refined_nodes,
     validate_descriptions, validate_refinement, validate_tree,
 )
@@ -223,3 +224,31 @@ def test_stale_navigation_and_missing_checkpoint_fail(tmp_path):
     path.unlink()
     with pytest.raises(ValueError, match="Required file missing"):
         read_navigation(tmp_path, "state-c", inventory, groups, plan, parents, top)
+
+
+@pytest.mark.parametrize("count", [13, 24, 25, 79, 120, 121, 400])
+def test_parent_and_root_model_requests_are_bounded(tmp_path, count):
+    # Synthetic existing folders with lengthy descriptions and many possible
+    # example titles; no concept or refinement checkpoint is regenerated.
+    themes = {f"tag-{i}-{j}": {"title": f"Operational subject {i}-{j} " + "x" * 75}
+              for i in range(count) for j in range(8)}
+    nodes = [{"id": f"n-{i}", "title": f"Subject area {i}",
+              "description": DESCRIPTION + " " + "Detailed responsibilities. " * 10,
+              "theme_ids": [f"tag-{i}-{j}" for j in range(8)]}
+             for i in range(count)]
+    for folder in ("navigation-parents", "navigation-roots"):
+        tasks = prepare_trees(nodes, themes)
+        if len(nodes) > BRANCH_MAX:
+            assert len(tasks["tasks"]) >= (len(nodes) + 23) // 24
+            assert sum(len(t["nodes"]) for t in tasks["tasks"]) == len(nodes)
+            assert {r["id"] for t in tasks["tasks"] for r in t["nodes"]} == {n["id"] for n in nodes}
+        assert TREE_BATCH == 24
+        assert TREE_EXAMPLES == 3
+        assert all(len(t["nodes"]) <= 24 for t in tasks["tasks"])
+        assert all(len(r["examples"]) <= 3 for t in tasks["tasks"] for r in t["nodes"])
+        for task in tasks["tasks"]:
+            decision = tree(task)
+            validate_tree(decision, task)
+            put(tmp_path, folder, task, decision)
+        nodes = read_trees(tmp_path, "state-c", folder, nodes, tasks)
+    assert len(nodes) <= BRANCH_MAX
