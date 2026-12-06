@@ -7,7 +7,7 @@ All examples run from the skill root; arguments after scripts/tt.py correspond t
 - `team-players --team-id 123`: names and rank, no guaranteed Q-TTR.
 - `team-schedule --team-id 123 --season 26--27`: opponent IDs and dates.
 - `club-schedule --club-number 12345 --association WTTV --season 26--27`: fixtures across the club.
-- `my-next-match --date 2026-12-07 --team "Erwachsene II"`: optional profile (default skill-root profile.toml), optional --profile path. Omit date for next fixture, omit team for default.
+- `my-next-match --date 2026-12-07 --team "Erwachsene II"`: optional profile (default skill-root profile.toml), optional --profile path. Omit date for next fixture, omit team for default; --all-teams checks the profile teams list and returns all matching fixtures on the requested or next day.
 - `group-roster --association WTTV --season 26--27 --league "Example League" --group-id 456 --half vr`: published roster pools and Q-TTR.
 - `team-roster --association WTTV --season 26--27 --league "Example League" --group-id 456 --half vr --team-name "Example Club III"`: one exact published team.
 - `team-results` and `team-statistics`: same group parameters plus --team-id 123 --team-name "Example Club III"; --half gesamt (default), vr or rr.

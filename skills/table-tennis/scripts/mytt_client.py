@@ -14,6 +14,10 @@ class APIError(RuntimeError):
     pass
 
 
+class MissingMeeting(APIError):
+    """Meeting data is absent, rather than a rate limit or access failure."""
+
+
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
@@ -74,6 +78,8 @@ class MyTTClient:
             with self.opener.open(request, timeout=self.timeout) as response:
                 raw = response.read(MAX_BYTES + 1)
         except HTTPError as exc:
+            if exc.code == 404 and path.startswith("/api/meeting/"):
+                raise MissingMeeting("Meeting data not found") from exc
             if exc.code == 429:
                 raise APIError("myTT rate limit reached; stop requests and respect Retry-After") from exc
             raise APIError(f"myTT HTTP {exc.code}; no retry or redirect") from exc
@@ -141,8 +147,10 @@ class MyTTClient:
 
     def meeting(self, meeting):
         result = self._request(f"/api/meeting/{identifier(meeting)}/live").get("data")
+        if result is None:
+            raise MissingMeeting("Missing meeting data")
         if not isinstance(result, dict):
-            raise APIError("Missing meeting data")
+            raise APIError("Unexpected meeting data schema")
         return result
 
     def club_schedule(self, association, season, club, slug="x"):

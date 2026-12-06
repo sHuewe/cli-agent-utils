@@ -2,7 +2,7 @@
 from collections import Counter
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
-from mytt_client import APIError, rows
+from mytt_client import APIError, MissingMeeting, rows
 
 
 def local_date(value):
@@ -21,20 +21,31 @@ def team_by_name(teams, name):
     return matches[0]
 
 
-def next_matches(client, profile, season, day=None, team_name=None, today=None):
+def next_matches(client, profile, season, day=None, team_name=None, today=None, all_teams=False):
     teams = client.teams(profile["club_number"], profile["association"], season)
-    selected = [team_by_name(teams, name) for name in (
-        [team_name] if team_name else [profile["default_team"]])]
+    if all_teams and team_name:
+        raise ValueError("Select either a specific team or all configured teams")
+    names = (profile.get("teams") or [profile["default_team"]]) if all_teams else [
+        team_name or profile["default_team"]]
+    if not isinstance(names, list) or not 1 <= len(names) <= 8 or not all(
+        isinstance(n, str) and n for n in names
+    ):
+        raise ValueError("Profile teams must list 1..8 exact team names")
+    selected = [team_by_name(teams, name) for name in dict.fromkeys(names)]
     today = today or datetime.now(ZoneInfo("Europe/Berlin")).date()
     target = date.fromisoformat(day) if day else None
     result = []
     for team in selected:
         for meeting in client.team_schedule(team["team_id"], season):
+            if target is None and (meeting.get("state") in {"completed", "cancelled", "canceled"}
+                                   or meeting.get("is_completed") is True):
+                continue
             d = local_date(meeting.get("date"))
             if (target is not None and d == target) or (target is None and d >= today):
                 result.append({"own_team": team, "meeting": meeting, "local_date": d.isoformat()})
     result.sort(key=lambda r: (r["local_date"], r["meeting"]["date"]))
-    return result if target else result[:1]
+    # Return all matches on the earliest day when looking across teams.
+    return result if target or not result else [r for r in result if r["local_date"] == result[0]["local_date"]]
 
 
 def select_pool(roster, team_name=None, player_ids=None):
@@ -132,6 +143,16 @@ def analyze_team(client, association, season, league, group, team, name, half, l
               and m.get("matches_lost") not in (None, "", "-")]
     played.sort(key=lambda m: m["date"], reverse=True)
     selected = list(dict.fromkeys(str(m["meeting_id"]) for m in played))[:limit]
-    reports = [client.meeting(mid) for mid in selected]
-    return {**summarize(pool, balance_data["player_balances"], reports, team, pool.get("team_name") or name, len(selected), squad_size),
-            "half": half, "head_infos": roster.get("head_infos"), "meeting_ids": selected}
+    reports = []
+    missing = []
+    for mid in selected:
+        try:
+            reports.append(client.meeting(mid))
+        except MissingMeeting:
+            missing.append(mid)
+    summary = summarize(pool, balance_data["player_balances"], reports, team,
+                        pool.get("team_name") or name, len(selected), squad_size)
+    if missing:
+        summary["warnings"].append("Some historical meetings have no available report.")
+    return {**summary, "half": half, "head_infos": roster.get("head_infos"),
+            "meeting_ids": selected, "missing_report_ids": missing}

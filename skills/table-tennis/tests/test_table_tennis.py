@@ -8,9 +8,9 @@ from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from mytt_client import MyTTClient, APIError
+from mytt_client import MyTTClient, APIError, MissingMeeting
 from ttr import calculate, scenarios, win_probability
-from analysis import next_matches, select_pool, summarize
+from analysis import analyze_team, next_matches, select_pool, summarize
 
 
 class FakeOpener:
@@ -74,6 +74,35 @@ class TestSkill(unittest.TestCase):
         result = next_matches(c, {"club_number": "1", "association": "WTTV", "default_team": "Adults II"},
                               "26--27", "2026-12-07", today=date(2026, 12, 6))
         self.assertEqual(result[0]["meeting"]["opponent_team_id"], "3")
+
+    def test_multiple_profile_teams(self):
+        opener = FakeOpener([{"data": [
+            {"season": "26/27", "team_id": "2", "team_name": "Adults II"},
+            {"season": "26/27", "team_id": "3", "team_name": "Adults III"}]},
+            {"data": [{"opponent_team_id": "4", "date": "2026-12-07T10:00:00Z"}]},
+            {"data": [{"opponent_team_id": "5", "date": "2026-12-07T11:00:00Z"}]}])
+        c = MyTTClient(opener=opener)
+        result = next_matches(c, {"club_number": "1", "association": "WTTV",
+                              "default_team": "Adults II", "teams": ["Adults II", "Adults III"]},
+                              "26--27", "2026-12-07", all_teams=True)
+        self.assertEqual(len(result), 2)
+        self.assertEqual(c.requests, 3)
+
+    def test_missing_report_fallback(self):
+        opener = FakeOpener([
+            {"data": {"teampools": [{"team_name": "Example III", "teampool": [
+                {"player_id": "NU1", "player_qttr": 1234}]}]}},
+            {"data": [{"internal_id": "NU1"}]},
+            {"data": {"player_balances": [{"player_id": "NU1", "meetings_count": 4}]}},
+            {"data": {"schedule": [{"meeting_id": "8", "date": "2025-11-01T10:00:00Z",
+                                     "matches_won": "6", "matches_lost": "4"}]}},
+            {"data": None}])
+        c = MyTTClient(opener=opener)
+        out = analyze_team(c, "WTTV", "25--26", "League", "5", "2", "Example III", "vr", 5, 4)
+        self.assertEqual(out["missing_report_ids"], ["8"])
+        self.assertEqual(out["usable_reports"], 0)
+        self.assertEqual(out["candidates"][0]["season_appearances"], 4)
+        self.assertIsNone(out["average_qttr"])
 
     def test_lineup(self):
         pool = {"team_name": "Example III", "teampool": [

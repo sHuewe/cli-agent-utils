@@ -9,7 +9,7 @@ Use the installed script `scripts/tt.py` via the authorized skill script tool, n
 
 ## Personal context
 
-If the user has installed a local `profile.toml` in the skill root, use `my-next-match` to resolve their default team without searching the club again. Alternatively pass an explicitly supplied profile as a sandbox input using `--profile /work/input/profile.toml`. Never assume a profile exists. The team name is the exact current season API team name, not a guessed team number. Use `--team` to override the default for other teams. Resolve dates in Europe/Berlin and pass an explicit local date for tomorrow etc. Never invent IDs. Ask for clarification if multiple teams or games match. Do not write personal profile data into repository files.
+If the user has installed a local `profile.toml` in the skill root, use `my-next-match` to resolve their default team without searching the club again. Alternatively pass an explicitly supplied profile as a sandbox input using `--profile /work/input/profile.toml`. Never assume a profile exists. The team name is the exact current season API team name, not a guessed team number. Use `--team` to override the default for other teams, or `--all-teams` to check all configured teams when the user's team is unclear. Resolve dates in Europe/Berlin and pass an explicit local date for tomorrow etc. Never invent IDs. Ask for clarification if multiple teams or games match. Do not write personal profile data into repository files.
 
 ## Opponent workflow
 

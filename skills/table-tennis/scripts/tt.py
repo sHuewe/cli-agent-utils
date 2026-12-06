@@ -80,7 +80,9 @@ def parser():
     q.add_argument("--meeting-id", required=True)
     q = sub.add_parser("my-next-match")
     q.add_argument("--profile", default=ROOT / "profile.toml", type=Path)
-    q.add_argument("--team", help="Exact team name overrides profile default")
+    group = q.add_mutually_exclusive_group()
+    group.add_argument("--team", help="Exact team name overrides profile default")
+    group.add_argument("--all-teams", action="store_true", help="Check all configured teams")
     q.add_argument("--season", default=current_season())
     q.add_argument("--date", help="Local date YYYY-MM-DD; otherwise next scheduled date")
     q = sub.add_parser("team-analysis")
@@ -122,7 +124,7 @@ def dispatch(a, c):
     if cmd == "match-report":
         return c.meeting(a.meeting_id)
     if cmd == "my-next-match":
-        return next_matches(c, load_profile(a.profile), a.season, a.date, a.team)
+        return next_matches(c, load_profile(a.profile), a.season, a.date, a.team, all_teams=a.all_teams)
     group = (a.association, a.season, a.league, a.group_id)
     if cmd in {"group-roster", "team-roster"}:
         roster = c.roster(*group, a.half)
