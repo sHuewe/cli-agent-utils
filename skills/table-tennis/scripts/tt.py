@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 from zoneinfo import ZoneInfo
 from analysis import analyze_team, next_matches, select_pool
+from doubles import analyze_doubles
 from mytt_client import APIError, MyTTClient
 from ttr import calculate, scenarios, win_probability
 from simulation import simulate_bundessystem
@@ -82,6 +83,16 @@ def parser():
     selection.add_argument("--team-id", action="append", help="Verified season-specific team ID; repeat for multiple teams")
     q.add_argument("--season", help="Required for team IDs; defaults to current season for exact names")
     q.add_argument("--date", help="Filter to exactly this local date YYYY-MM-DD; OMIT for next upcoming match")
+    q = sub.add_parser("doubles-analysis", help="Historical results for actual doubles pairs")
+    q.add_argument("--team-id", required=True)
+    q.add_argument("--team-name", help="Exact report team name, used only if report IDs are absent")
+    q.add_argument("--association")
+    q.add_argument("--season")
+    q.add_argument("--league", help="Verified league slug; defaults to x")
+    q.add_argument("--group-id")
+    q.add_argument("--half", default="gesamt", choices=["gesamt", "vr", "rr"])
+    q.add_argument("--last-matches", type=int, default=10, help="1..19 completed meetings")
+    q.add_argument("--meeting-id", action="append", help="Alternative: repeat verified meeting IDs")
     q = sub.add_parser("team-analysis")
     team_args(q)
     q.add_argument("--half", required=True, choices=["vr", "rr"])
@@ -202,6 +213,10 @@ def dispatch(a, c):
         return next_matches(c, a.club_number, a.association, season, a.team, a.date,
                             team_ids=a.team_id, group_id=a.group_id, league=a.league,
                             club_slug=a.club_slug)
+    if cmd == "doubles-analysis":
+        return analyze_doubles(c, a.association, a.season, a.league, a.group_id,
+                               a.team_id, a.half, a.last_matches,
+                               meeting_ids=a.meeting_id, team_name=a.team_name)
     group = (a.association, a.season, a.league, a.group_id)
     if cmd in {"group-roster", "team-roster"}:
         roster = c.roster(*group, a.half)
