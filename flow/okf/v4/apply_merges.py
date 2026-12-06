@@ -11,6 +11,33 @@ from refine_b import B_SCHEMA, _semantic, render_replacement, encode, sha, snaps
 from prepare_merges import prepare as expected_groups
 
 
+def validate_merge_proposal(decision: object, task: dict):
+    if not isinstance(decision, dict) or decision.get("group_key") != task["key"]:
+        raise ValueError(f"Merge decision has incorrect group identity: expected {task['key']!r}.")
+    action = decision.get("action")
+    if action == "skip":
+        if decision.get("member_ids") != [] or decision.get("type") != "" or decision.get("body") != "":
+            raise ValueError("Skipped merge must have no member IDs or replacement content.")
+        return None
+    if action != "merge":
+        raise ValueError("Unknown merge action.")
+    ids = decision.get("member_ids")
+    possible = {m["id"]: m for m in task["members"]}
+    if (not isinstance(ids, list) or any(not isinstance(i, str) for i in ids)
+            or not 2 <= len(ids) <= len(possible)
+            or len(set(ids)) != len(ids) or not set(ids).issubset(possible)):
+        raise ValueError(f"Merge references invalid or duplicate member IDs. Allowed: {list(possible)!r}")
+    title = decision.get("title")
+    if not isinstance(title, str) or not title.strip():
+        raise ValueError("Merged concept must have a meaningful title.")
+    if title != possible[ids[0]]["title"]:
+        raise ValueError("Merged primary concept must keep its descriptive filename/title.")
+    body = render_replacement(title, decision)
+    sem = _semantic({"id": ids[0], "summary": decision.get("summary"),
+                     "tags": decision.get("tags")}, ids[0])
+    return ids, title, body, sem
+
+
 def merge(workspace: Path, *, groups: dict, state: str = "okf-v4/state-b",
           source: str = "okf-v4/b-reviewed",
           destination: str = "okf-v4/b-merged") -> dict:
@@ -27,29 +54,12 @@ def merge(workspace: Path, *, groups: dict, state: str = "okf-v4/state-b",
         decision=json.loads(safe_path(
             workspace, f"{state}/merges/{task['key']}.json"
         ).read_text(encoding="utf-8"))
-        if not isinstance(decision,dict) or decision.get("group_key")!=task["key"]:
-            raise ValueError("Merge decision has incorrect group identity.")
-        action=decision.get("action")
-        if action=="skip":
-            if decision.get("member_ids")!=[] or decision.get("type")!="" or decision.get("body")!="":
-                raise ValueError("Skipped merge must have no member IDs or replacement content.")
+        validated = validate_merge_proposal(decision, task)
+        if validated is None:
             continue
-        if action!="merge":
-            raise ValueError("Unknown merge action.")
-        ids=decision.get("member_ids")
-        possible={m["id"] for m in task["members"]}
-        if (not isinstance(ids,list) or not 2<=len(ids)<=len(possible)
-                or len(set(ids))!=len(ids) or not set(ids).issubset(possible)):
-            raise ValueError("Merge references invalid or duplicate member IDs.")
+        ids, title, body, sem = validated
         if any(ident not in records for ident in ids):
             raise ValueError("Overlapping merge selections are not allowed.")
-        title=decision.get("title")
-        if not isinstance(title,str) or not title.strip():
-            raise ValueError("Merged concept must have a meaningful title.")
-        body=render_replacement(title,decision)
-        sem=_semantic({
-            "id":ids[0],"summary":decision.get("summary"),"tags":decision.get("tags")
-        },ids[0])
         members=[records.pop(cid) for cid in ids]
         if len({c["document_id"] for c in members})!=1:
             raise ValueError("Cross-document concept merges are unsupported.")

@@ -359,3 +359,16 @@ The suffix checks the existing catalogs and verdicts, not omitted upstream
 LLM decisions; if upstream inputs changed, rerun the full flow. Use the same
 model/CLI options as the original run. Remove and regenerate a continuation
 if its canonical suffix changed.
+
+
+### Task-local output validation
+
+Requires a cli-agent version supporting `[steps.output_validator]`.
+Every JSON model step in the main flows now uses a trusted read-only Python
+validator with two correction attempts. It shares the deterministic proposal
+checks with the apply/publish scripts. Existing JSON checkpoint paths and task
+keys are unchanged; to regenerate only rejected checkpoints, run the affected
+phase with `--delete-invalid-checkpoints` (alias
+`--delete-invalide-checkpoints`). A validator crash is not a rejected result.
+Final cross-task, source integrity and publication checks still run.
+A verification with real missing items or warnings remains a valid finding and triggers the existing repair rounds.

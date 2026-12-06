@@ -250,3 +250,16 @@ checkpoint fingerprints; other prompt edits still change them. System-prompt
 changes do not invalidate checkpoints. Resume by rerunning the affected
 phase; existing valid model outputs are reused. The new flow files, prompts
 and Python helper must be updated together. No cli-agent update is required.
+
+
+### Task-local output validation
+
+Requires a cli-agent version supporting `[steps.output_validator]`.
+Every JSON model step in the main flows now uses a trusted read-only Python
+validator with two correction attempts. It shares the deterministic proposal
+checks with the apply/publish scripts. Existing JSON checkpoint paths and task
+keys are unchanged; to regenerate only rejected checkpoints, run the affected
+phase with `--delete-invalid-checkpoints` (alias
+`--delete-invalide-checkpoints`). A validator crash is not a rejected result.
+Final cross-task, source integrity and publication checks still run.
+Phase B's explicit unresolved extraction review remains a valid finding for its existing targeted review rounds. Phase E requires a publishable section/review; unresolved reviews cannot be published.

@@ -184,8 +184,12 @@ def summary(workspace: Path, state: str, item: dict) -> dict:
     value = json.loads(safe_path(
         workspace, f"{state}/summaries/{item['key']}.json"
     ).read_text(encoding="utf-8"))
+    return validate_summary(value, item)
+
+
+def validate_summary(value: object, item: dict) -> dict:
     if not isinstance(value, dict) or value.get("id") != item["id"]:
-        raise ValueError("Missing or mismatched concept inventory summary.")
+        raise ValueError(f"Missing or mismatched concept inventory summary: expected id {item['id']!r}.")
     return _semantic(value, item["id"])
 
 

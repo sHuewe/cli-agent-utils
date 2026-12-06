@@ -138,6 +138,20 @@ def _check_selection(workspace: Path, round_number: int, given: Any) -> dict:
     return expected
 
 
+def validate_repair_proposal(proposal: object, original: dict) -> tuple[bytes, dict]:
+    ident = original["id"]
+    if not isinstance(proposal, dict) or proposal.get("id") != ident:
+        raise ValueError(f"Repair identity mismatch: {ident}")
+    if proposal.get("title") != original["title"]:
+        raise ValueError(f"Repair cannot rename a concept: {ident}")
+    if proposal.get("knowledge_item_ids") != original["knowledge_item_ids"]:
+        raise ValueError(f"Repair cannot change source Knowledge-Item assignments: {ident}")
+    result = render_replacement(original["title"], proposal)
+    if sha(result) == original["sha256"]:
+        raise ValueError(f"Repair did not change concept content: {ident}")
+    return result, _semantic(proposal, ident)
+
+
 def apply(
     workspace: Path, round_number: int, tasks: dict,
 ) -> dict:
@@ -154,17 +168,8 @@ def apply(
         proposal = json.loads(safe_path(
             workspace, f"{STATE}/repair-{round_number}/proposals/{task['key']}.json",
         ).read_text(encoding="utf-8"))
-        if not isinstance(proposal, dict) or proposal.get("id") != ident:
-            raise ValueError(f"Repair identity mismatch: {ident}")
         original = by_id[ident]
-        if proposal.get("title") != original["title"]:
-            raise ValueError(f"Repair cannot rename a concept: {ident}")
-        if proposal.get("knowledge_item_ids") != original["knowledge_item_ids"]:
-            raise ValueError(f"Repair cannot change source Knowledge-Item assignments: {ident}")
-        result = render_replacement(original["title"], proposal)
-        if sha(result) == original["sha256"]:
-            raise ValueError(f"Repair did not change concept content: {ident}")
-        semantic = _semantic(proposal, ident)
+        result, semantic = validate_repair_proposal(proposal, original)
         files[original["path"]] = result
         changed[ident] = {
             **original, "sha256": sha(result),

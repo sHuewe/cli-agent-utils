@@ -737,27 +737,36 @@ def topic_tasks(workspace, knowledge):
     return {"tasks":tasks}
 
 
+def validate_topic_proposal(result, task):
+    if not isinstance(result,dict) or set(result)!={"groups"} or not isinstance(result["groups"],list):
+        raise ValueError("Invalid topic proposal.")
+    assigned = []
+    groups = []
+    for group in result["groups"]:
+        if not isinstance(group,dict) or set(group)!={"title","item_ids"} or not isinstance(group["item_ids"],list) or not group["item_ids"]:
+            raise ValueError("Invalid topic group.")
+        title = bounded(group["title"],2,120,"topic title")
+        ids = group["item_ids"]
+        if any(not isinstance(i,str) or i not in task["item_ids"] for i in ids):
+            raise ValueError("Unknown topic Knowledge Item ID.")
+        assigned.extend(ids)
+        groups.append((title, ids))
+    if len(assigned)!=len(set(assigned)) or set(assigned)!=set(task["item_ids"]):
+        missing = sorted(set(task["item_ids"]) - set(assigned))
+        duplicates = sorted({i for i in assigned if assigned.count(i)>1})
+        raise ValueError(f"Topic groups must partition all supplied Knowledge Items: missing={missing!r}, duplicates={duplicates!r}.")
+    return groups
+
+
 def registry(workspace, knowledge):
     by_id = {i["id"]:i for i in knowledge["items"]}
     grouped = {}
     for task in topic_tasks(workspace,knowledge)["tasks"]:
         result = load(workspace,f"{STATE}/topic-reviews/{task['key']}.json")
-        if not isinstance(result,dict) or set(result)!={"groups"} or not isinstance(result["groups"],list):
-            raise ValueError("Invalid topic proposal.")
-        assigned = []
-        for group in result["groups"]:
-            if not isinstance(group,dict) or set(group)!={"title","item_ids"} or not isinstance(group["item_ids"],list) or not group["item_ids"]:
-                raise ValueError("Invalid topic group.")
-            title = bounded(group["title"],2,120,"topic title")
-            ids = group["item_ids"]
-            if any(not isinstance(i,str) or i not in task["item_ids"] for i in ids):
-                raise ValueError("Unknown topic Knowledge Item ID.")
-            assigned.extend(ids)
+        for title, ids in validate_topic_proposal(result, task):
             ident = key("topic", [task["view"],task["category"],normalized(title)])
             topic = grouped.setdefault(ident, {"id":ident,"title":title,"view":task["view"],"category":task["category"],"item_ids":[]})
             topic["item_ids"].extend(ids)
-        if len(assigned)!=len(set(assigned)) or set(assigned)!=set(task["item_ids"]):
-            raise ValueError("Topic groups must partition all supplied Knowledge Items.")
     topics = sorted(grouped.values(),key=topic_order)
     paths = {t["id"]:{e["path"] for i in t["item_ids"] for e in by_id[i]["evidence"]} for t in topics}
     for t in topics:
@@ -838,8 +847,12 @@ def validate_section(result,task,review=False):
     body = bounded(result["body"],20,100_000,"section body")
     if body.startswith("---") or re.search(r"(?m)^#{1,2}\s",body) or "\x00" in body:
         raise ValueError("Body must omit YAML and level 1/2 headings.")
-    if re.search(r"\]\s*\(|<\s*(?:a|img|script|iframe)\b",body,re.I):
-        raise ValueError("Generated links/HTML not permitted; publisher creates references.")
+    forbidden = re.search(r"\]\s*\(|<\s*(?:a|img|script|iframe)\b",body,re.I)
+    if forbidden:
+        line = body.count("\n", 0, forbidden.start()) + 1
+        excerpt = body[max(0, forbidden.start()-35):forbidden.end()+60]
+        raise ValueError(f"Generated links/HTML not permitted; publisher creates references. "
+                         f"Section {task['id']}, body line {line}: {excerpt!r}")
     ids = result["covered_item_ids"]
     if not isinstance(ids,list) or any(not isinstance(x,str) for x in ids) or len(ids)!=len(set(ids)) or set(ids)!=set(task["item_ids"]):
         raise ValueError("Section does not account for all assigned Knowledge Items.")

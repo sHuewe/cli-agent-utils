@@ -163,6 +163,26 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict]) -> tupl
     return artifacts,report
 
 
+def validate_link_proposal(decision: object, item: dict) -> list[str]:
+    """Validate a single proposal without reading or changing the publication."""
+    ident = item["id"]
+    if not isinstance(decision, dict) or decision.get("source_id") != ident:
+        raise ValueError(f"Missing or mismatched semantic link review: expected source_id {ident!r}.")
+    selected = decision.get("related_ids")
+    possibilities = {p["id"] for p in item["candidates"]}
+    if not isinstance(selected, list) or any(not isinstance(x, str) for x in selected):
+        raise ValueError("Semantic link proposal requires a list of string IDs.")
+    unknown = sorted(set(selected) - possibilities)
+    duplicates = sorted({x for x in selected if selected.count(x) > 1})
+    if len(selected) > 5 or unknown or duplicates:
+        raise ValueError(
+            f"Semantic link proposal has unknown/duplicate IDs or exceeds 5 links: "
+            f"source={ident!r}, unknown={unknown[:5]!r}, duplicates={duplicates[:5]!r}; "
+            f"allowed={sorted(possibilities)!r}."
+        )
+    return selected
+
+
 def publish(
     workspace: Path, *, phase_b: str, state_root: str,
     destination: str, tasks: dict,
@@ -205,14 +225,7 @@ def publish(
         decision=json.loads(safe_path(
             workspace,f"{state_root}/links/{item['key']}.json"
         ).read_text(encoding="utf-8"))
-        if not isinstance(decision,dict) or decision.get("source_id")!=item["id"]:
-            raise ValueError("Missing or mismatched semantic link review.")
-        selected=decision.get("related_ids")
-        possibilities={p["id"] for p in item["candidates"]}
-        if (not isinstance(selected,list) or len(selected)>5
-                or len(selected)!=len(set(selected))
-                or not set(selected).issubset(possibilities)):
-            raise ValueError("Semantic link proposal has unknown/duplicate IDs.")
+        selected=validate_link_proposal(decision,item)
         body=_markdown_links(
             (base/src["path"]).read_text(encoding="utf-8"),
             src["path"],src["path"],link_map,
