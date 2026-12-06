@@ -1,0 +1,144 @@
+"""Run the actual validator subprocesses with task-bound proposal fixtures."""
+from copy import deepcopy
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tomllib
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+OKF = ROOT / "flow/okf/v4"
+SOURCE = ROOT / "flow/source_knowledge"
+
+
+def verdict(root, folder, mode, task, output):
+    result = subprocess.run(
+        [sys.executable, str(folder / "validate_output.py"), mode],
+        input=json.dumps({"item": task, "output": output}, ensure_ascii=True),
+        encoding="utf-8", cwd=root, capture_output=True, check=True,
+    )
+    return json.loads(result.stdout)
+
+
+def reject(root, folder, mode, task, output, message):
+    result = verdict(root, folder, mode, task, output)
+    assert result["valid"] is False
+    assert message in result["error"]
+
+
+@pytest.mark.parametrize("folder,names", [
+    (OKF, ["phase-b.toml", "phase-c.toml"]),
+    (SOURCE, ["phase-a.toml", "phase-b.toml", "phase-c.toml",
+              "documentation/phase-d.toml", "documentation/phase-e.toml",
+              "okf/phase-d.toml", "okf/phase-e.toml"]),
+])
+def test_every_json_model_step_has_validator(folder, names):
+    for name in names:
+        flow = tomllib.loads((folder / name).read_text(encoding="utf-8"))
+        for step in flow["steps"]:
+            if "prompt_file" not in step:
+                assert "output_validator" not in step
+                continue
+            assert step["response_format"] == "json"
+            validator = step["output_validator"]
+            assert ROOT / validator["path"] == folder / "validate_output.py"
+            assert validator["retries"] == 2
+            assert len(validator["args"]) == 1
+
+
+@pytest.mark.parametrize("ids", [["unknown"], ["other", "other"]])
+def test_link_proposals(tmp_path, ids):
+    task = {"id": "source", "candidates": [{"id": "other"}]}
+    assert verdict(tmp_path, OKF, "links", task,
+                   {"source_id": "source", "related_ids": ["other"]}) == {"valid": True}
+    reject(tmp_path, OKF, "links", task,
+           {"source_id": "source", "related_ids": ids}, "unknown/duplicate IDs")
+    reject(tmp_path, OKF, "links", task,
+           {"source_id": "wrong", "related_ids": []}, "source_id")
+
+
+def test_okf_summary_quality_source_repair_and_verification(tmp_path):
+    task = {"id": "concept-a", "key": "concept-a--hash", "kind": "existing",
+            "title": "Concept A", "knowledge_item_ids": ["ki-a"],
+            "knowledge_items": [{"id": "ki-a"}]}
+    summary = {"id": task["id"], "summary": "A sufficiently detailed source-based summary.",
+               "tags": ["tag"]}
+    assert verdict(tmp_path, OKF, "summary", task, summary) == {"valid": True}
+    reject(tmp_path, OKF, "summary", task, {**summary, "id": "wrong"}, "expected id")
+    keep = {"action": "keep", "reason": "The original remains valid.", "parts": []}
+    assert verdict(tmp_path, OKF, "quality", task, keep) == {"valid": True}
+    reject(tmp_path, OKF, "quality", task, {**keep, "parts": [{}]}, "Keep review")
+    repair = {"id": task["key"], "action": "keep", "title": task["title"],
+              "markdown": "", "knowledge_item_ids": ["ki-a"]}
+    assert verdict(tmp_path, OKF, "source-repair", task, repair) == {"valid": True}
+    reject(tmp_path, OKF, "source-repair", task,
+           {**repair, "knowledge_item_ids": ["ki-b"]}, "KI coverage mismatch")
+    finding = {"id": task["id"], "missing_item_ids": ["ki-a"], "warnings": ["Needs repair"]}
+    # A true negative verification is not a malformed answer.
+    assert verdict(tmp_path, OKF, "verification", task, finding) == {"valid": True}
+    reject(tmp_path, OKF, "verification", task,
+           {**finding, "missing_item_ids": ["ki-b"]}, "Malformed verification")
+
+
+def test_merge_and_repair(tmp_path):
+    body = "The concept records the original source requirements in full."
+    task = {"key": "group-a", "members": [{"id": "concept-a", "title": "Concept A"},
+                                        {"id": "concept-b", "title": "Concept B"}]}
+    proposal = {"group_key": "group-a", "action": "merge", "reason": "Equivalent concepts.",
+                "member_ids": ["concept-a", "concept-b"], "title": "Concept A",
+                "type": "concept", "body": body, "summary": "A detailed consolidated concept summary.",
+                "tags": ["tag"]}
+    assert verdict(tmp_path, OKF, "merge", task, proposal) == {"valid": True}
+    reject(tmp_path, OKF, "merge", task, {**proposal, "title": "Renamed"},
+           "primary concept")
+    (tmp_path / "concept.md").write_text("Original content", encoding="utf-8")
+    repair_task = {"id": "concept-a", "title": "Concept A", "path": "concept.md",
+                   "knowledge_items": [{"id": "ki-a"}]}
+    repair = {key: proposal[key] for key in ("title", "type", "body", "summary", "tags")}
+    repair.update(id="concept-a", knowledge_item_ids=["ki-a"])
+    assert verdict(tmp_path, OKF, "repair", repair_task, repair) == {"valid": True}
+    reject(tmp_path, OKF, "repair", repair_task, {**repair, "knowledge_item_ids": ["ki-b"]},
+           "cannot change source Knowledge-Item assignments")
+    assert (tmp_path / "concept.md").read_text(encoding="utf-8") == "Original content"
+
+
+def test_extraction_review_and_topic_partition(tmp_path):
+    task = {"path": "src/A.java", "start": 10, "end": 20, "source_sha256": "hash"}
+    item = {"audience": "developer", "category": "behavior", "topic": "Lifecycle",
+            "statement": "The source defines a lifecycle method.",
+            "evidence": [{"start_line": 12, "end_line": 14}]}
+    assert verdict(tmp_path, SOURCE, "extract", task, {"items": [item]}) == {"valid": True}
+    invalid = deepcopy(item)
+    invalid["evidence"][0]["end_line"] = 21
+    reject(tmp_path, SOURCE, "extract", task, {"items": [invalid]}, "Evidence outside source chunk")
+    reject(tmp_path, SOURCE, "extract", task, {"items": [item, item]}, "Duplicate knowledge item")
+    review_task = {k: v for k, v in task.items() if k != "source_sha256"}
+    assert verdict(tmp_path, SOURCE, "review", review_task,
+                   {"status": "ok", "items": [item]}) == {"valid": True}
+    assert verdict(tmp_path, SOURCE, "review", review_task,
+                   {"status": "unresolved", "items": []}) == {"valid": True}
+    reject(tmp_path, SOURCE, "review", review_task,
+           {"status": "ok", "items": [invalid]}, "Evidence outside source chunk")
+    group_task = {"item_ids": ["ki-a", "ki-b"]}
+    group = {"groups": [{"title": "Lifecycle", "item_ids": ["ki-a", "ki-b"]}]}
+    assert verdict(tmp_path, SOURCE, "topics", group_task, group) == {"valid": True}
+    reject(tmp_path, SOURCE, "topics", group_task,
+           {"groups": [{"title": "Lifecycle", "item_ids": ["ki-a", "ki-a"]}]}, "partition")
+
+
+@pytest.mark.parametrize("mode", ["write", "section-review"])
+def test_section_proposals(tmp_path, mode):
+    task = {"id": "section-a", "item_ids": ["ki-a"]}
+    output = {"body": "### API\nThe operation uses the documented interface.",
+              "covered_item_ids": ["ki-a"]}
+    if mode == "section-review":
+        output["status"] = "ok"
+    assert verdict(tmp_path, SOURCE, mode, task, output) == {"valid": True}
+    for bad_body in ("The [linked interface](api.md) is documented.",
+                     'The <a href="api.md">interface</a> is documented.'):
+        reject(tmp_path, SOURCE, mode, task, {**output, "body": bad_body},
+               "Generated links/HTML not permitted")
+    reject(tmp_path, SOURCE, mode, task, {**output, "covered_item_ids": ["ki-b"]},
+           "does not account for all assigned Knowledge Items")
