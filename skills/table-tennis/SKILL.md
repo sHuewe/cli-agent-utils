@@ -1,6 +1,6 @@
 ---
 name: table-tennis
-description: Research German table tennis clubs, teams, schedules, registered lineups with Q-TTR, standings, match reports and likely opponent lineups; calculate singles win probabilities, TTR event changes and four-player Bundessystem team forecasts offline.
+description: Research German table tennis clubs, teams, schedules, registered lineups with Q-TTR, standings, match reports and likely opponent lineups; calculate singles win probabilities, TTR event changes and four-player Bundessystem team forecasts and statistical player performance offline.
 ---
 
 # Table tennis
@@ -33,6 +33,12 @@ Use ttr-calculate for one completed event and ttr-scenarios for prospective outc
 Use `win-probability` for two known ratings and `simulate-bundessystem` for a complete four-player team encounter. Both are offline, deterministic given inputs and seed. Reuse user-provided ratings; do not make HTTP requests when sufficient ratings are already available. Supply home and away ratings in actual singles lineup order (positions 1–4), not sorted by TTR. Verify the match uses the full ten-game Bundessystem (two doubles, eight singles), not Werner-Scheffler or a match ending at the winning point.
 
 By default simulate 100 complete team matches with seed 0. Provide known doubles positions in D1, D2 order when available; otherwise the explicit assumption is 1+2 and 3+4 on both sides. Doubles probabilities are estimated from the arithmetic mean TTR of each pair, not official ratings; no form, chemistry or home advantage adjustments. All ten games are independent at fixed ratings. Report the most frequent simulated scores, their counts/probabilities, and overall home win/draw/away win. Include the exact conditional model probabilities (Poisson-binomial) to distinguish sampling noise from model assumptions; rank by simulation frequency or label the exact model ranking separately. Never present these as guaranteed or calibrated real-world probabilities. Use rating-kind ttr/qttr/estimate according to the actual input data.
+
+## Player performance
+
+Use `performance-rating` to fit a constant performance TTR from opponent ratings and observed wins. Use `performance-analysis` to compare observed and expected wins against a fixed baseline or actual pre-event player ratings. Use `performance-history` for rolling windows of chronological singles. See `references/performance.md` for the JSON match format and examples.
+
+Prefer actual historical pre-event TTR for both players. When only Q-TTR or current snapshots are available, disclose the approximation and use the appropriate rating-kind. Never invent missing historical ratings or include doubles/unrated walkovers. Use a fixed current TTR baseline only when that is the comparison requested or an explicitly acknowledged approximation. Report sample size, estimate, confidence interval, difference to reference, expected and actual wins and exact tail probabilities as applicable. A null estimate with positive_infinity or negative_infinity means all wins or all losses; null interval limits are unbounded, not zero or missing data. Do not equate significance with demonstrated improvement: opponent rating error, selection, changing strength, dependence and repeated/overlapping windows are not accounted for. Performance TTR is not an official TTR or a forecast. All three commands are offline; reuse available context and only obtain missing data where authorized.
 
 ## Boundaries
 

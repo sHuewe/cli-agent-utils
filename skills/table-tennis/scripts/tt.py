@@ -9,6 +9,8 @@ from analysis import analyze_team, next_matches, select_pool
 from mytt_client import APIError, MyTTClient
 from ttr import calculate, scenarios, win_probability
 from simulation import simulate_bundessystem
+from performance import (MAX_INPUT_BYTES, performance_rating, performance_analysis,
+                         performance_history, validate_matches)
 
 def current_season():
     now = datetime.now(ZoneInfo("Europe/Berlin"))
@@ -101,11 +103,63 @@ def parser():
     q.add_argument("--away-doubles", nargs=4, type=int, default=[1, 2, 3, 4],
                    help="Positions of D1 pair then D2 pair")
     q.add_argument("--rating-kind", choices=["ttr", "qttr", "estimate"], default="estimate")
+    for command in ("performance-rating", "performance-analysis", "performance-history"):
+        q = sub.add_parser(command, help="Offline statistical analysis of rated singles")
+        source = q.add_mutually_exclusive_group(required=True)
+        source.add_argument("--matches-file", type=Path, help="Chronological JSON array of rated singles")
+        if command != "performance-history":
+            source.add_argument("--opponents", nargs="+", type=int)
+            q.add_argument("--wins", type=int, help="Required with --opponents")
+        q.add_argument("--reference-ttr", type=int, help="Current/reference rating for comparison")
+        q.add_argument("--confidence", type=float, default=.95)
+        q.add_argument("--rating-kind", choices=["ttr", "qttr", "estimate"], default="estimate")
+        if command != "performance-rating":
+            q.add_argument("--player", type=int, help="Fixed comparison baseline when per-match ratings are unavailable")
+        if command == "performance-history":
+            q.add_argument("--window", type=int, default=20)
+            q.add_argument("--stride", type=int, default=1)
     return p
+
+
+def _performance_command(a):
+    rows = None
+    if a.matches_file is not None:
+        with a.matches_file.open("rb") as source:
+            raw = source.read(MAX_INPUT_BYTES+1)
+        if len(raw) > MAX_INPUT_BYTES:
+            raise ValueError("Match input exceeds byte limit")
+        rows = validate_matches(json.loads(raw.decode("utf-8")))
+        if getattr(a, "wins", None) is not None:
+            raise ValueError("--wins is not valid with --matches-file; use recorded outcomes")
+        opponents = [row["opponent_rating"] for row in rows]
+        wins = sum(row["won"] for row in rows)
+    else:
+        opponents, wins = a.opponents, a.wins
+        if wins is None:
+            raise ValueError("--wins is required with --opponents")
+    if a.command == "performance-rating":
+        result = performance_rating(opponents, wins, a.confidence, a.reference_ttr)
+    elif a.command == "performance-history":
+        result = performance_history(rows, a.window, a.stride, a.confidence,
+                                     a.player, a.reference_ttr)
+    else:
+        baseline = a.player
+        if rows and "player_rating" in rows[0]:
+            if baseline is not None:
+                raise ValueError("Use either per-match player_rating or fixed --player, not both")
+            baseline = [row["player_rating"] for row in rows]
+        if baseline is None:
+            raise ValueError("Performance analysis requires --player or per-match player_rating")
+        reference = a.reference_ttr if a.reference_ttr is not None else a.player
+        result = performance_analysis(opponents, wins, baseline, a.confidence, reference)
+    return {**result, "rating_kind": a.rating_kind,
+            "scope": "caller-supplied rated singles; no network requests"}
 
 
 def dispatch(a, c):
     cmd = a.command
+    if cmd.startswith("performance-"):
+        return _performance_command(a)
     if cmd == "win-probability":
         p = win_probability(a.player, a.opponent)
         return {"player": a.player, "opponent": a.opponent,

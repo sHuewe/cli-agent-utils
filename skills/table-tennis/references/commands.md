@@ -16,6 +16,9 @@ All examples run from the skill root; arguments after scripts/tt.py correspond t
 - `team-analysis --association WTTV --season 26--27 --league "Example League" --group-id 456 --team-id 123 --team-name "Example Club III" --half vr --squad-size 4 --last-matches 5`: bounded heuristic. Exact team name as used by the roster/schedule; group slug can be supplied as --league.
 - `win-probability --player 1200 --opponent 1300 --rating-kind ttr`: one singles win probability for each player, using the existing TTR formula.
 - `simulate-bundessystem --home 1400 1300 1200 1100 --away 1350 1250 1200 1050 --rating-kind ttr`: all ten games, 100 simulations by default. Optional `--n 10000`, `--seed 42` (default 0), `--home-doubles 1 4 2 3` and `--away-doubles 1 3 2 4` (positions of D1 then D2; both default to 1 2 3 4). Input ratings are in actual lineup order, not sorted.
+- `performance-rating --opponents 1200 1250 1300 1350 --wins 3 --reference-ttr 1200 --rating-kind ttr`: fitted performance rating and exact confidence interval.
+- `performance-analysis --opponents 1200 1250 1300 1350 --wins 3 --player 1200 --rating-kind ttr`: expected versus actual wins, exact tail probabilities and performance rating.
+- `performance-history --matches-file /work/input/matches.json --window 20 --stride 1 --rating-kind ttr`: rolling performance windows, optional historical player ratings. See [performance.md](performance.md) for all parameters, input format, interpretation and limitations.
 - `ttr-calculate --player 1200 --opponents 1250 1300 --wins 1 --k 16 --rating-kind ttr`
 - `ttr-scenarios --player 1200 --opponents 1250 1300 --k 16 --target 1210 --rating-kind qttr`
 
