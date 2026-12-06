@@ -10,3 +10,14 @@ teams = [2, 3]
 # Optional current TTR supplied by the user (not Q-TTR):
 # ttr = 1200
 # ttr_date = 2026-12-06
+
+# Optional named UTF-8 data files; names are relative to the dedicated
+# workspace/.cli-agent/context directory, then the global cli-agent/context.
+# The agent receives content and optional description at activation.
+# [skills.context_files.table-tennis]
+# own_ratings = "ttrvalues/own.csv"
+# [skills.context_files.table-tennis.opponent_ratings]
+# path = "ttrvalues/opponent.csv"
+# description = "Current TTR ratings (not Q-TTR); see date column."
+# Suggested CSV columns: player,ttr,date (ISO date; use qttr instead of ttr
+# for published Q-TTR). Do not mix rating types without identifying each row.

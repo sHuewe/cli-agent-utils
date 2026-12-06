@@ -7,7 +7,7 @@ All examples run from the skill root; arguments after scripts/tt.py correspond t
 - `team-players --team-id 123`: names and rank, no guaranteed Q-TTR.
 - `team-schedule --team-id 123 --season 26--27`: opponent IDs and dates.
 - `club-schedule --club-number 12345 --association WTTV --season 26--27`: fixtures across the club.
-- `next-matches --club-number 12345 --association WTTV --date 2026-12-07 --team "Erwachsene II"`: explicit inputs; repeat --team to check several teams. Omit date for fixtures on the next scheduled day. No profile file.
+- `next-matches --club-number 12345 --association WTTV --date 2026-12-07 --team "Erwachsene II"`: explicit inputs; repeat --team to check several teams. Omit date for fixtures on the next scheduled day. Completed and cancelled fixtures are excluded when date is omitted; explicit date queries include historical fixtures. No profile file.
 - `group-roster --association WTTV --season 26--27 --league "Example League" --group-id 456 --half vr`: published roster pools and Q-TTR.
 - `team-roster --association WTTV --season 26--27 --league "Example League" --group-id 456 --half vr --team-name "Example Club III"`: one exact published team.
 - `team-results` and `team-statistics`: same group parameters plus --team-id 123 --team-name "Example Club III"; --half gesamt (default), vr or rr.
@@ -17,4 +17,4 @@ All examples run from the skill root; arguments after scripts/tt.py correspond t
 - `ttr-calculate --player 1200 --opponents 1250 1300 --wins 1 --k 16 --rating-kind ttr`
 - `ttr-scenarios --player 1200 --opponents 1250 1300 --k 16 --target 1210 --rating-kind qttr`
 
-TTR calculations don't make any network requests. Prefer current TTR values explicitly supplied by the user; published roster ratings are Q-TTR and may differ from daily TTR. With mixed rating types choose estimate. The target option gives null when the target is impossible in the event.
+TTR calculations don't make any network requests. Prefer current TTR values explicitly supplied by the user or available in context files; published roster ratings are Q-TTR and may differ from daily TTR. With mixed rating types choose estimate. The target option gives null when the target is impossible in the event.
