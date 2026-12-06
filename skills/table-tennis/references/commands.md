@@ -1,6 +1,15 @@
 # Commands
 
-All examples run from the skill root; arguments after scripts/tt.py correspond to the script tool's args. IDs below are placeholders. Python 3.11+ with system timezone data (Europe/Berlin); no pip dependencies. Global --output goes before the command.
+Every command below is invoked with agent__execute_skill_script using the exact
+script path "scripts/tt.py" (including the scripts/ prefix, never "tt.py").
+
+Example tool arguments:
+
+```json
+{"skill":"table-tennis","script":"scripts/tt.py","args":["win-probability","--player","1200","--opponent","1300","--rating-kind","ttr"]}
+```
+
+All examples run from the skill root; the command lines below are the script tool's args, not alternative script paths. IDs below are placeholders. Python 3.11+ with system timezone data (Europe/Berlin); no pip dependencies. Global --output goes before the command.
 
 - `search-club --name Fritzdorf` and `search-player --name "Example Player"`: targeted anonymous search, optional --page.
 - `club-teams --club-number 12345 --association WTTV --season 26--27`: exact season filter, team_id, group_id, team_name and league_name.

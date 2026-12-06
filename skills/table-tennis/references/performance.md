@@ -1,6 +1,14 @@
 # Player performance analysis
 
 All commands are deterministic, offline and use Python's standard library.
+For EVERY sandbox tool call use skill="table-tennis", script="scripts/tt.py"
+(not "tt.py"), and pass the command and flags as args. For matches-file
+inputs supply the JSON as an explicit named input and refer to it under /work/input.
+
+Example tool arguments:
+```json
+{"skill":"table-tennis","script":"scripts/tt.py","args":["performance-analysis","--matches-file","/work/input/matches.json","--reference-ttr","1203","--rating-kind","ttr"],"inputs":[{"name":"matches.json","text":"[{\"date\":\"2026-09-10\",\"opponent_rating\":1250,\"won\":true,\"player_rating\":1200}]"}]}
+```
 No official TTR is calculated or updated by these commands.
 
 ## Inputs and commands

@@ -1,5 +1,7 @@
 # Historical doubles analysis
 
+For sandbox calls always use skill="table-tennis" and script="scripts/tt.py" (including scripts/), with the subcommand and flags as args.
+
 Use this to compare observed partnerships for one team, not to predict every possible pairing.
 
 ```bash
