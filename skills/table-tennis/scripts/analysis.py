@@ -34,7 +34,7 @@ def next_matches(client, club_number, association, season, team_names, day=None,
     result = []
     for team in selected:
         for meeting in client.team_schedule(team["team_id"], season):
-            if target is None and (meeting.get("state") in {"completed", "cancelled", "canceled"}
+            if target is None and (meeting.get("state") in {"done", "completed", "cancelled", "canceled"}
                                    or meeting.get("is_completed") is True):
                 continue
             d = local_date(meeting.get("date"))

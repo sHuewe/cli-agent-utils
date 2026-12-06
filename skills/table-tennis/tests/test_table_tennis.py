@@ -75,6 +75,22 @@ class TestSkill(unittest.TestCase):
                               "2026-12-07", today=date(2026, 12, 6))
         self.assertEqual(result[0]["meeting"]["opponent_team_id"], "3")
 
+    def test_next_matches_skips_completed_fixture_today(self):
+        def client():
+            return MyTTClient(opener=FakeOpener([
+                {"data": [{"season": "26/27", "team_id": "2", "team_name": "Adults II"}]},
+                {"data": [
+                    {"opponent_team_id": "3", "date": "2026-12-06T10:00:00Z", "state": "done"},
+                    {"opponent_team_id": "4", "date": "2026-12-07T10:00:00Z", "state": "scheduled"},
+                ]}]))
+        result = next_matches(client(), "1", "WTTV", "26--27", ["Adults II"],
+                              today=date(2026, 12, 6))
+        self.assertEqual([r["meeting"]["opponent_team_id"] for r in result], ["4"])
+        # Explicit date lookup also serves historical queries.
+        result = next_matches(client(), "1", "WTTV", "26--27", ["Adults II"],
+                              "2026-12-06", today=date(2026, 12, 6))
+        self.assertEqual([r["meeting"]["opponent_team_id"] for r in result], ["3"])
+
     def test_multiple_explicit_teams(self):
         opener = FakeOpener([{"data": [
             {"season": "26/27", "team_id": "2", "team_name": "Adults II"},
