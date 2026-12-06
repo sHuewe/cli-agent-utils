@@ -142,3 +142,12 @@ def test_section_proposals(tmp_path, mode):
                "Generated links/HTML not permitted")
     reject(tmp_path, SOURCE, mode, task, {**output, "covered_item_ids": ["ki-b"]},
            "does not account for all assigned Knowledge Items")
+
+
+def test_theme_group_validator_subprocess(tmp_path):
+    task = {"themes": [{"id": f"tag-{i}"} for i in range(10)],
+            "min_groups": 1, "max_groups": 2, "min_themes": 5, "max_themes": 80}
+    output = {"groups": [{"title": "Operations", "theme_ids": [f"tag-{i}" for i in range(10)]}]}
+    assert verdict(tmp_path, OKF, "theme-groups", task, output) == {"valid": True}
+    output["groups"][0]["theme_ids"][0] = "unknown"
+    reject(tmp_path, OKF, "theme-groups", task, output, "unknown=")

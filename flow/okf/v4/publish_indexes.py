@@ -57,6 +57,8 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
         if path in artifacts or path in logical_links:
             raise ValueError(f"Index collision: {path}")
         logical_links[path] = [target for target, _, _ in entries]
+        if len(set(logical_links[path])) != len(entries):
+            raise ValueError(f"Duplicate navigation link: {path}")
         if len(entries) > MAX_INDEX_ENTRIES:
             # Pagination is only a navigation layer, not a semantic theme.
             # Keep all canonical index paths and bound every generated page.
