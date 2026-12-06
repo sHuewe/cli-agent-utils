@@ -222,14 +222,69 @@ class TestSkill(unittest.TestCase):
         self.assertEqual(dispatch(args, client), [])
         self.assertEqual(client.requests, 1)
 
+    def test_group_schedule_detailed_next_match(self):
+        from tt import parser, dispatch
+        own = "3141196"
+        fixtures = [
+            {"date": "2026-12-10T18:45:00Z", "team_home_id": "8", "team_away_id": "9"},
+            {"date": "2026-12-11T18:45:00Z", "state": "scheduled", "team_home_id": "3108292",
+             "team_away_id": own, "team_home": "Opponent", "team_away": "Own",
+             "meeting_id": "123", "location": {"label": "Hall", "city": "Example"}},
+            {"date": "2027-01-09T17:30:00Z", "team_home_id": own, "team_away_id": "10",
+             "team_home": "Own", "team_away": "Other", "meeting_id": "124"}]
+        opener = FakeOpener([{"data": {"head_infos": {"play_mode": "Bundessystem"},
+            "meetings": [{m["date"][:10]: [m]} for m in fixtures]}}])
+        client = MyTTClient(opener=opener)
+        result = next_matches(client, None, "WTTV", "26--27", team_ids=[own],
+                              group_id="522579", today=date(2026, 12, 6))
+        self.assertEqual(len(result), 1)
+        self.assertFalse(result[0]["is_home"])
+        self.assertEqual(result[0]["opponent_team_id"], "3108292")
+        self.assertEqual(result[0]["meeting_id"], "123")
+        self.assertEqual(result[0]["location"]["label"], "Hall")
+        self.assertEqual(client.requests, 1)
+        req = urlsplit(opener.calls[0].full_url)
+        self.assertEqual(req.path, "/click-tt/WTTV/26--27/ligen/x/gruppe/522579/spielplan/gesamt")
+        self.assertEqual(parse_qs(req.query)["_data"],
+                         ["routes/click-tt+/$association+/$season+/$type+/$groupname.gruppe.$urlid+/spielplan.$filter"])
+        # Exact-date CLI selection checks the other venue direction.
+        args = parser().parse_args(["next-matches", "--team-id", own, "--season", "26--27",
+                                   "--association", "WTTV", "--group-id", "522579",
+                                   "--date", "2027-01-09"])
+        out = dispatch(args, client)
+        self.assertTrue(out[0]["is_home"])
+        self.assertEqual(out[0]["opponent_team_id"], "10")
+        self.assertEqual(client.requests, 1)  # reused in-process request
+
+    def test_club_schedule_flat_and_grouped(self):
+        meeting = {"date": "2026-12-11T18:45:00Z", "team_home_id": 2, "team_away_id": "3",
+                   "team_home": "Own", "team_away": "Opponent", "meeting_id": "7"}
+        for collection in ([meeting], [{"2026-12-11": [meeting]}],
+                           {"2026-12-11": [meeting]}):
+            client = MyTTClient(opener=FakeOpener([{"data": {"meetings": collection}}]))
+            result = next_matches(client, "22610", "WTTV", "26--27",
+                                  team_ids=["2"], day="2026-12-11")
+            self.assertTrue(result[0]["is_home"])
+            self.assertEqual(result[0]["opponent_team_id"], "3")
+            self.assertEqual(client.requests, 1)
+
+    def test_unknown_detailed_schema_is_not_empty_schedule(self):
+        for data in (None, {}, {"meetings": [{"unexpected": []}]},
+                     {"meetings": [{"date": "2026-12-11T18:45:00Z"}]}):
+            client = MyTTClient(opener=FakeOpener([{"data": data}]))
+            with self.assertRaises(APIError):
+                client.group_schedule("WTTV", "26--27", "x", "522579")
+            self.assertEqual(client.requests, 1)
+
     def test_missing_report_fallback(self):
         opener = FakeOpener([
             {"data": {"teampools": [{"team_name": "Example III", "teampool": [
                 {"player_id": "NU1", "player_qttr": 1234}]}]}},
             {"data": [{"internal_id": "NU1"}]},
             {"data": {"player_balances": [{"player_id": "NU1", "meetings_count": 4}]}},
-            {"data": {"schedule": [{"meeting_id": "8", "date": "2025-11-01T10:00:00Z",
-                                     "matches_won": "6", "matches_lost": "4"}]}},
+            {"data": {"meetings": [{"2025-11-01": [{"meeting_id": "8", "date": "2025-11-01T10:00:00Z",
+                                     "team_home_id": "2", "team_away_id": "3",
+                                     "matches_won": "6", "matches_lost": "4"}]}]}},
             {"data": None}])
         c = MyTTClient(opener=opener)
         out = analyze_team(c, "WTTV", "25--26", "League", "5", "2", "Example III", "vr", 5, 4)

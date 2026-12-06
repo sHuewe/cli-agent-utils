@@ -43,6 +43,9 @@ def parser():
     q.add_argument("--club-number", required=True)
     q.add_argument("--association", required=True)
     q.add_argument("--season", default=current_season())
+    q = sub.add_parser("group-schedule")
+    group_args(q)
+    q.add_argument("--half", default="gesamt", choices=["gesamt", "vr", "rr"])
     q = sub.add_parser("club-schedule")
     q.add_argument("--club-number", required=True)
     q.add_argument("--association", required=True)
@@ -69,8 +72,11 @@ def parser():
     q = sub.add_parser("match-report")
     q.add_argument("--meeting-id", required=True)
     q = sub.add_parser("next-matches")
-    q.add_argument("--club-number", help="Required for exact team names only")
-    q.add_argument("--association", help="Required for exact team names only")
+    q.add_argument("--club-number", help="For exact names or detailed club schedule with IDs")
+    q.add_argument("--association", help="Required for exact names or detailed group/club schedule")
+    q.add_argument("--group-id", help="Detailed group schedule; selected IDs must belong to this group")
+    q.add_argument("--league", help="Verified league slug; defaults to documented x for group schedule")
+    q.add_argument("--club-slug", help="Optional verified club URL slug for detailed club schedule")
     selection = q.add_mutually_exclusive_group(required=True)
     selection.add_argument("--team", action="append", help="Exact club-teams team_name; repeat for multiple teams")
     selection.add_argument("--team-id", action="append", help="Verified season-specific team ID; repeat for multiple teams")
@@ -179,6 +185,8 @@ def dispatch(a, c):
         return c.search("clubs" if cmd == "search-club" else "players", a.name, a.page)
     if cmd == "club-teams":
         return c.teams(a.club_number, a.association, a.season)
+    if cmd == "group-schedule":
+        return c.group_schedule(a.association, a.season, a.league, a.group_id, a.half)
     if cmd == "club-schedule":
         return c.club_schedule(a.association, a.season, a.club_number, a.club_slug)
     if cmd == "team-players":
@@ -192,7 +200,8 @@ def dispatch(a, c):
     if cmd == "next-matches":
         season = a.season if a.team_id is not None else a.season or current_season()
         return next_matches(c, a.club_number, a.association, season, a.team, a.date,
-                            team_ids=a.team_id)
+                            team_ids=a.team_id, group_id=a.group_id, league=a.league,
+                            club_slug=a.club_slug)
     group = (a.association, a.season, a.league, a.group_id)
     if cmd in {"group-roster", "team-roster"}:
         roster = c.roster(*group, a.half)

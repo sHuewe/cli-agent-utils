@@ -14,6 +14,10 @@ class APIError(RuntimeError):
     pass
 
 
+class ScheduleSchemaError(APIError):
+    """The schedule loader returned an unsupported data shape."""
+
+
 class MissingMeeting(APIError):
     """Meeting data is absent, rather than a rate limit or access failure."""
 
@@ -48,6 +52,66 @@ def rows(data, key=None):
     if not isinstance(value, list) or not all(isinstance(x, dict) for x in value):
         raise APIError("Unexpected response schema: " + str(key or "list"))
     return value
+
+
+def schedule_rows(data, *keys):
+    """Normalize documented flat and date-grouped schedule payloads.
+
+    Reject unknown envelopes rather than reporting them as empty schedules.
+    """
+    from datetime import date
+
+    def is_date(key):
+        try:
+            return isinstance(key, str) and date.fromisoformat(key).isoformat() == key
+        except ValueError:
+            return False
+
+    def flatten(value):
+        if isinstance(value, dict) and all(is_date(k) for k in value) and value:
+            value = [value]
+        if not isinstance(value, list):
+            raise ScheduleSchemaError("Unexpected schedule collection")
+        result = []
+        for item in value:
+            if not isinstance(item, dict):
+                raise ScheduleSchemaError("Unexpected schedule row")
+            if "date" in item:
+                if not isinstance(item["date"], str):
+                    raise ScheduleSchemaError("Invalid meeting date")
+                result.append(item)
+            elif item and all(is_date(k) for k in item):
+                for batch in item.values():
+                    if not isinstance(batch, list) or not all(
+                        isinstance(row, dict) and isinstance(row.get("date"), str) for row in batch
+                    ):
+                        raise ScheduleSchemaError("Unexpected date-grouped schedule")
+                    result.extend(batch)
+            else:
+                raise ScheduleSchemaError("Unexpected schedule row")
+        return result
+
+    if not isinstance(data, dict):
+        raise ScheduleSchemaError("Missing schedule data object")
+    for key in keys:
+        if key in data:
+            value = data[key]
+            if isinstance(value, dict) and "meetings" in value:
+                value = value["meetings"]
+            return flatten(value)
+    raise ScheduleSchemaError("Unexpected schedule schema; expected " + " or ".join(keys))
+
+
+def meeting_team_ids(meeting):
+    """Return explicit home/away IDs, or fail on an incomplete detailed row."""
+    try:
+        home = identifier(meeting["team_home_id"])
+        away = identifier(meeting["team_away_id"])
+    except (KeyError, ValueError, TypeError) as exc:
+        raise ScheduleSchemaError("Detailed schedule lacks explicit home/away team IDs") from exc
+    if home == away:
+        raise ScheduleSchemaError("Identical home and away team IDs")
+    return home, away
 
 
 class MyTTClient:
@@ -132,15 +196,32 @@ class MyTTClient:
                            "$groupname.gruppe.$urlid+/mannschaftsmeldungen.$filter")
         return {"teams": rows(data, "teampools"), "head_infos": data.get("head_infos"), "half": half}
 
+    def group_schedule(self, association, season, league, group, half="gesamt"):
+        if half not in {"gesamt", "vr", "rr"}:
+            raise ValueError("Invalid schedule half")
+        data = self._group(association, season, league, group, "spielplan/" + half,
+                           "$groupname.gruppe.$urlid+/spielplan.$filter")
+        meetings = schedule_rows(data, "meetings")
+        # A group schedule must provide unambiguous team identities for filtering.
+        for meeting in meetings:
+            meeting_team_ids(meeting)
+        return {"head_infos": data.get("head_infos"), "schedule": meetings}
+
     def team_detail(self, association, season, league, group, team, name, half, kind):
         if half not in {"gesamt", "vr", "rr"} or kind not in {"spielplan", "spielerbilanzen"}:
             raise ValueError("Invalid team detail")
+        team = identifier(team)
+        if kind == "spielplan":
+            # Use the documented group schedule, then filter by exact team ID.
+            # Unlike the team-specific frontend route this needs no team-name slug.
+            schedule = self.group_schedule(association, season, league, group, half)
+            return {**schedule, "schedule": [m for m in schedule["schedule"]
+                                             if team in meeting_team_ids(m)]}
         data = self._group(association, season, league, group,
-                           f"mannschaft/{identifier(team)}/{segment(name)}/{kind}/{half}",
+                           f"mannschaft/{team}/{segment(name)}/{kind}/{half}",
                            "($groupname).gruppe.$urlid_.mannschaft.$teamid.$teamname+/" + kind + ".$filter")
-        key = "schedule" if kind == "spielplan" else "player_balances"
         return {"head_infos": data.get("head_infos") if isinstance(data, dict) else None,
-                key: rows(data, key)}
+                "player_balances": rows(data, "player_balances")}
 
     def table(self, association, group):
         return rows(self._request(f"/api/league-table/{segment(association)}/{identifier(group)}"), "data")
@@ -156,4 +237,7 @@ class MyTTClient:
     def club_schedule(self, association, season, club, slug="x"):
         path = f"/click-tt/{segment(association)}/{season_code(season)}/verein/{identifier(club)}/{segment(slug)}/spielplan"
         result = self._request(path, {"_data": "routes/click-tt+/$association+/$season+/verein.$clubid.$clubname+/spielplan"}).get("data")
-        return rows(result, "meetings")
+        meetings = schedule_rows(result, "meetings", "schedule")
+        for meeting in meetings:
+            meeting_team_ids(meeting)
+        return meetings
