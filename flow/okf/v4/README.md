@@ -237,7 +237,17 @@ cli-agent-flow run flow/okf/v4/phase-c.toml --workspace .
    Every theme appears exactly once, with 5–80 themes per folder (target 60).
    Folder counts are capacity-driven. Equivalent group names are merged
    where possible; otherwise separate numbered folders are retained.
-5. `publish_indexes` validates links/IDs, resolves removed-concept path
+5. `navigation_tasks`, `refine_navigation` and `describe_navigation` reuse the
+   original groups and certified concept inventory. Leaf folders contain
+   5–24 themes; small inventories (up to 24 themes) stay flat. Existing
+   single-concept summaries are reused directly, while multi-concept themes
+   and doctrine indexes receive bounded, source-grounded English descriptions.
+6. `parent_tasks` / `organize_parents` and `root_tasks` / `organize_roots`
+   build genuine semantic parent folders over those refined groups. A parent
+   has 2–12 children and the theme root has at most 12 branches when grouped.
+   No LLM-generated paths are accepted. Both tree passes check exact coverage,
+   depth, cycles, duplicate references and reachability.
+7. `publish_indexes` validates links/IDs, resolves removed-concept path
    aliases, updates internal Markdown links and generates all navigation
    pages deterministically from the complete final B inventory. It checks
    complete folder membership, valid targets, and root-to-concept reachability
@@ -252,21 +262,27 @@ doctrines/<slug>/index.md
 doctrines/<slug>/<folder>/index.md
 themes/index.md
 themes/<subject-area>/index.md
-themes/<subject-area>/<semantic-tag>.md
+themes/<subject-area>/<sub-area>/index.md
+themes/<subject-area>/<sub-area>/<semantic-tag>.md
 inventory.json
 ```
 
 All generated navigation is English (existing B labels, summaries and
 concept content are preserved). Every generated navigation page has at most
 80 entries; large individual themes or doctrine indexes use bounded
-`_pages/` navigation pages. No semantic folder contains fewer than five
-themes. Every theme and concept remains reachable from the root.
+`_pages/` navigation pages. The theme-folder root and intermediate semantic
+parents use real directories, not numbered pagination. No semantic leaf folder
+contains fewer than five themes. Every theme and concept remains reachable.
+Navigation pages and link labels include substantive scope descriptions.
 
 For an existing successful C run, update the flow files and rerun phase C.
 No deletion of Phase A/B, `state-b/`, `state-c/links/`, or the existing
 `published/` directory is required. The old publication is replaced
 atomically, removing the legacy `themen/` layout. New grouping checkpoints
-are stored under `state-c/theme-groups/`; task keys are content-addressed.
+are stored under `state-c/theme-groups/`; keep these on upgrade as well.
+New content-addressed decisions are in `state-c/navigation-refinements/`,
+`navigation-descriptions/`, `navigation-parents/` and `navigation-roots/`.
+The task inventories and publish result are overwritten automatically.
 Use `--delete-invalid-checkpoints` only for individual rejected checkpoints.
 
 Overarching thematic pages are *derived navigation*, **not additional

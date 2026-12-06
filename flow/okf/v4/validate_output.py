@@ -12,6 +12,7 @@ from refine_b import quality_parts, sha, validate_summary
 from repair_b import validate_repair_proposal, verification_verdict
 from source_repair import validate_source_repair
 from theme_hierarchy import validate_groups
+from navigation_tree import validate_refinement, validate_descriptions, validate_tree
 
 
 def validate(mode: str, envelope: dict, workspace: Path) -> dict:
@@ -26,6 +27,9 @@ def validate(mode: str, envelope: dict, workspace: Path) -> dict:
         "links": validate_link_proposal,
         "repair": validate_repair_proposal,
         "theme-groups": validate_groups,
+        "navigation-refinement": validate_refinement,
+        "navigation-descriptions": validate_descriptions,
+        "navigation-tree": validate_tree,
     }
     check = checks[mode]
     if mode == "repair":

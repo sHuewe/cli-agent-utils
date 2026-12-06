@@ -1302,7 +1302,9 @@ def test_flows_separate_quality_and_publishing():
         "repair_verification_tasks_2","verify_repair_2",
         "certify_repairs","final_inventory_tasks","summarize_final","complete_b",
     ]
-    assert list(csteps)==["link_candidates","relate","theme_tasks","group_themes","publish_indexes"]
+    assert list(csteps)==["link_candidates","relate","theme_tasks","group_themes",
+                         "navigation_tasks","refine_navigation","describe_navigation",
+                         "parent_tasks","organize_parents","root_tasks","organize_roots","publish_indexes"]
     assert b["result"]=="steps.complete_b.output"
     assert bsteps["source_repair_tasks"]["python_script"]["args"] == [
         "--mode", "prepare", "--skip-coverage",

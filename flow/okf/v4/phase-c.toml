@@ -57,6 +57,118 @@ timeout_seconds = 30
 [steps.vars]
 task = "${item}"
 
+# Refine existing leaf groups and describe navigation from certified content.
+[[steps]]
+id = "navigation_tasks"
+output = "okf-v4/state-c/navigation-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/okf/v4/navigation_tree.py"
+args = ["prepare"]
+timeout_seconds = 300
+[steps.json_inputs.theme_tasks]
+path = "okf-v4/state-c/theme-tasks.json"
+
+[[steps]]
+id = "refine_navigation"
+foreach = "steps.navigation_tasks.output.refinements"
+iteration_id = "${item.key}"
+prompt_file = "flow/okf/v4/prompts/refine_navigation.md"
+output_schema = "flow/okf/v4/schemas/navigation-refinement.schema.json"
+output = "okf-v4/state-c/navigation-refinements/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["navigation-refinement"]
+retries = 2
+timeout_seconds = 30
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "describe_navigation"
+foreach = "steps.navigation_tasks.output.descriptions"
+iteration_id = "${item.key}"
+prompt_file = "flow/okf/v4/prompts/describe_navigation.md"
+output_schema = "flow/okf/v4/schemas/navigation-descriptions.schema.json"
+output = "okf-v4/state-c/navigation-descriptions/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["navigation-descriptions"]
+retries = 2
+timeout_seconds = 30
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "parent_tasks"
+output = "okf-v4/state-c/navigation-parent-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/okf/v4/navigation_tree.py"
+args = ["parents"]
+timeout_seconds = 300
+[steps.json_inputs.theme_tasks]
+path = "okf-v4/state-c/theme-tasks.json"
+[steps.json_inputs.navigation]
+path = "okf-v4/state-c/navigation-tasks.json"
+
+[[steps]]
+id = "organize_parents"
+foreach = "steps.parent_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/okf/v4/prompts/organize_navigation_tree.md"
+output_schema = "flow/okf/v4/schemas/navigation-tree.schema.json"
+output = "okf-v4/state-c/navigation-parents/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["navigation-tree"]
+retries = 2
+timeout_seconds = 30
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "root_tasks"
+output = "okf-v4/state-c/navigation-root-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/okf/v4/navigation_tree.py"
+args = ["roots"]
+timeout_seconds = 300
+[steps.json_inputs.theme_tasks]
+path = "okf-v4/state-c/theme-tasks.json"
+[steps.json_inputs.navigation]
+path = "okf-v4/state-c/navigation-tasks.json"
+[steps.json_inputs.parents]
+path = "okf-v4/state-c/navigation-parent-tasks.json"
+
+[[steps]]
+id = "organize_roots"
+foreach = "steps.root_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/okf/v4/prompts/organize_navigation_tree.md"
+output_schema = "flow/okf/v4/schemas/navigation-tree.schema.json"
+output = "okf-v4/state-c/navigation-roots/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["navigation-tree"]
+retries = 2
+timeout_seconds = 30
+[steps.vars]
+task = "${item}"
+
 # Deterministic file+link resolution, complete indexes, root reachability.
 [[steps]]
 id = "publish_indexes"
@@ -70,3 +182,10 @@ path = "okf-v4/state-c/link-candidates.json"
 
 [steps.json_inputs.theme_tasks]
 path = "okf-v4/state-c/theme-tasks.json"
+
+[steps.json_inputs.navigation]
+path = "okf-v4/state-c/navigation-tasks.json"
+[steps.json_inputs.parents]
+path = "okf-v4/state-c/navigation-parent-tasks.json"
+[steps.json_inputs.top]
+path = "okf-v4/state-c/navigation-root-tasks.json"
