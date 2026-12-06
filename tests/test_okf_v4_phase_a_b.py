@@ -1214,9 +1214,24 @@ def finished_c(workspace: Path) -> dict:
             "source_id":item["id"],
             "related_ids":[c["id"] for c in item["candidates"][:1]],
         })
+    from navigation_tree import prepare_navigation, prepare_trees
+    from theme_hierarchy import prepare_from_inventory
+    _, catalog, _ = checked_b(workspace, root="okf-v4/phase-b", stage="B")
+    inventory = catalog["concepts"]
+    theme_tasks = prepare_from_inventory(inventory)
+    assert not theme_tasks["tasks"]
+    navigation = prepare_navigation(inventory, [])
+    assert not navigation["refinements"]
+    for task in navigation["descriptions"]:
+        put_json(workspace/f"okf-v4/state-c/navigation-descriptions/{task['key']}.json", {
+            "descriptions": [{"id": row["id"], "description": "Covers coordination and assignment of responsibilities."}
+                             for row in task["items"]],
+        })
+    empty_tree = prepare_trees([], {})
     return publish(workspace,phase_b="okf-v4/phase-b",
                    state_root="okf-v4/state-c",
-                   destination="okf-v4/published",tasks=tasks)
+                   destination="okf-v4/published",tasks=tasks,theme_tasks=theme_tasks,
+                   navigation_tasks=navigation,parent_tasks=empty_tree,root_tasks=empty_tree)
 
 
 def test_b_is_content_quality_only_and_c_builds_complete_navigation(tmp_path):
