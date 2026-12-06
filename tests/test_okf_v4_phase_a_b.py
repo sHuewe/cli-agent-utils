@@ -1232,8 +1232,8 @@ def test_b_is_content_quality_only_and_c_builds_complete_navigation(tmp_path):
     published=tmp_path/"okf-v4/published"
     assert (published/"index.md").is_file()
     assert (published/"doctrines/index.md").is_file()
-    assert (published/"themen/index.md").is_file()
-    assert (published/"themen/koordination.md").is_file()
+    assert (published/"themes/index.md").is_file()
+    assert (published/"themes/koordination.md").is_file()
     for slug in ("example","second"):
         assert (published/f"doctrines/{slug}/index.md").is_file()
         index=(published/f"doctrines/{slug}/organization/index.md").read_text()
@@ -1245,9 +1245,9 @@ def test_b_is_content_quality_only_and_c_builds_complete_navigation(tmp_path):
     assert report["semantic_links"]==2
     # C links are generated only in the copied published concepts.
     published_concept=published/"doctrines/example/organization/zusammenarbeit-und-aufgaben.md"
-    assert "Verwandte Konzepte" in published_concept.read_text()
+    assert "Related concepts" in published_concept.read_text()
     b_concept=b_root/"doctrines/example/organization/zusammenarbeit-und-aufgaben.md"
-    assert "Verwandte Konzepte" not in b_concept.read_text()
+    assert "Related concepts" not in b_concept.read_text()
 
 
 def test_missing_llm_summary_aborts_b_before_any_index_creation(tmp_path):
@@ -1302,7 +1302,7 @@ def test_flows_separate_quality_and_publishing():
         "repair_verification_tasks_2","verify_repair_2",
         "certify_repairs","final_inventory_tasks","summarize_final","complete_b",
     ]
-    assert list(csteps)==["link_candidates","relate","publish_indexes"]
+    assert list(csteps)==["link_candidates","relate","theme_tasks","group_themes","publish_indexes"]
     assert b["result"]=="steps.complete_b.output"
     assert bsteps["source_repair_tasks"]["python_script"]["args"] == [
         "--mode", "prepare", "--skip-coverage",
@@ -1395,7 +1395,7 @@ def test_theme_membership_deduplicates_equivalent_transliteration(tmp_path):
     }}
     artifacts,report=render(catalog,[],summaries)
     assert report["theme_count"]==1
-    assert artifacts["themen/fuehrung.md"].decode().count(
+    assert artifacts["themes/fuehrung.md"].decode().count(
         "zusammenarbeit-und-aufgaben.md"
     )==1
 
@@ -1617,12 +1617,12 @@ def test_reserved_index_tag_publishes_distinct_theme_and_overview(tmp_path):
         "summary":"Dieses Konzept erklärt die wesentlichen Aufgaben und Verantwortlichkeiten.",
         "tags":["Index", "Organisation"],
     }})
-    assert "themen/tag--index.md" in artifacts
-    assert "themen/organisation.md" in artifacts
-    assert "themen/index.md" in artifacts
+    assert "themes/tag--index.md" in artifacts
+    assert "themes/organisation.md" in artifacts
+    assert "themes/index.md" in artifacts
     assert report["theme_count"]==2
-    assert b"tag--index.md" in artifacts["themen/index.md"]
-    assert b"organisation.md" in artifacts["themen/index.md"]
+    assert b"tag--index.md" in artifacts["themes/index.md"]
+    assert b"organisation.md" in artifacts["themes/index.md"]
 
 
 def test_non_latin_theme_slug_is_deterministic_and_safe():

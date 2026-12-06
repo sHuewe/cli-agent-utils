@@ -11,6 +11,7 @@ from publish_indexes import validate_link_proposal
 from refine_b import quality_parts, sha, validate_summary
 from repair_b import validate_repair_proposal, verification_verdict
 from source_repair import validate_source_repair
+from theme_hierarchy import validate_groups
 
 
 def validate(mode: str, envelope: dict, workspace: Path) -> dict:
@@ -24,6 +25,7 @@ def validate(mode: str, envelope: dict, workspace: Path) -> dict:
         "verification": verification_verdict,
         "links": validate_link_proposal,
         "repair": validate_repair_proposal,
+        "theme-groups": validate_groups,
     }
     check = checks[mode]
     if mode == "repair":
