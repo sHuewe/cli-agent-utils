@@ -230,7 +230,14 @@ cli-agent-flow run flow/okf/v4/phase-c.toml --workspace .
    (maximum eight per concept) from shared semantic tags.
 2. `relate` selects semantic links **by existing concept IDs only**;
    no model can create or change Markdown in this step.
-3. `publish_indexes` validates links/IDs, resolves removed-concept path
+3. `theme_tasks` builds deterministic bounded batches of existing theme IDs
+   using shared concept membership and tag words. Inventories with at most
+   80 themes stay flat and need no grouping calls.
+4. `group_themes` partitions each batch into English semantic subject areas.
+   Every theme appears exactly once, with 5–80 themes per folder (target 60).
+   Folder counts are capacity-driven. Equivalent group names are merged
+   where possible; otherwise separate numbered folders are retained.
+5. `publish_indexes` validates links/IDs, resolves removed-concept path
    aliases, updates internal Markdown links and generates all navigation
    pages deterministically from the complete final B inventory. It checks
    complete folder membership, valid targets, and root-to-concept reachability
@@ -243,10 +250,24 @@ index.md
 doctrines/index.md
 doctrines/<slug>/index.md
 doctrines/<slug>/<folder>/index.md
-themen/index.md
-themen/<semantic-tag>.md
+themes/index.md
+themes/<subject-area>/index.md
+themes/<subject-area>/<semantic-tag>.md
 inventory.json
 ```
+
+All generated navigation is English (existing B labels, summaries and
+concept content are preserved). Every generated navigation page has at most
+80 entries; large individual themes or doctrine indexes use bounded
+`_pages/` navigation pages. No semantic folder contains fewer than five
+themes. Every theme and concept remains reachable from the root.
+
+For an existing successful C run, update the flow files and rerun phase C.
+No deletion of Phase A/B, `state-b/`, `state-c/links/`, or the existing
+`published/` directory is required. The old publication is replaced
+atomically, removing the legacy `themen/` layout. New grouping checkpoints
+are stored under `state-c/theme-groups/`; task keys are content-addressed.
+Use `--delete-invalid-checkpoints` only for individual rejected checkpoints.
 
 Overarching thematic pages are *derived navigation*, **not additional
 primary concepts**. Both flows are separately resumable. Source snapshots

@@ -30,6 +30,33 @@ timeout_seconds = 30
 [steps.vars]
 concept = "${item}"
 
+# Group all existing tags into bounded semantic folders; do not change B.
+[[steps]]
+id = "theme_tasks"
+output = "okf-v4/state-c/theme-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/okf/v4/theme_hierarchy.py"
+timeout_seconds = 300
+
+[[steps]]
+id = "group_themes"
+foreach = "steps.theme_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/okf/v4/prompts/group_themes.md"
+output_schema = "flow/okf/v4/schemas/theme-groups.schema.json"
+output = "okf-v4/state-c/theme-groups/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["theme-groups"]
+retries = 2
+timeout_seconds = 30
+[steps.vars]
+task = "${item}"
+
 # Deterministic file+link resolution, complete indexes, root reachability.
 [[steps]]
 id = "publish_indexes"
@@ -40,3 +67,6 @@ path = "flow/okf/v4/publish_indexes.py"
 timeout_seconds = 600
 [steps.json_inputs.tasks]
 path = "okf-v4/state-c/link-candidates.json"
+
+[steps.json_inputs.theme_tasks]
+path = "okf-v4/state-c/theme-tasks.json"
