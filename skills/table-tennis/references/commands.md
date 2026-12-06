@@ -7,7 +7,8 @@ All examples run from the skill root; arguments after scripts/tt.py correspond t
 - `team-players --team-id 123`: names and rank, no guaranteed Q-TTR.
 - `team-schedule --team-id 123 --season 26--27`: opponent IDs and dates.
 - `club-schedule --club-number 12345 --association WTTV --season 26--27`: fixtures across the club.
-- `next-matches --club-number 12345 --association WTTV --date 2026-12-07 --team "Erwachsene II"`: explicit inputs; repeat --team to check several teams. Omit date for fixtures on the next scheduled day. Completed and cancelled fixtures are excluded when date is omitted; explicit date queries include historical fixtures. No profile file.
+- `next-matches --team-id 1234567 --season 26--27`: use verified ID directly, one schedule request per distinct team ID, no club lookup. Repeat --team-id for multiple teams. An explicit season is required; do not pass club/association with IDs. The result identifies the own team by ID/season, not inferred names or standings.
+- `next-matches --club-number 12345 --association WTTV --team "Erwachsene II (4er)" --season 26--27`: exact-name alternative, repeat --team for several teams, requires one club-teams lookup. Never guess team names from numbers. Do not mix --team and --team-id. Omit --date for the next upcoming match day; `--date 2026-12-07` filters to that exact local date only. Completed and cancelled fixtures are excluded when date is omitted; explicit date queries include historical fixtures. Use stdout for these small lookups.
 - `group-roster --association WTTV --season 26--27 --league "Example League" --group-id 456 --half vr`: published roster pools and Q-TTR.
 - `team-roster --association WTTV --season 26--27 --league "Example League" --group-id 456 --half vr --team-name "Example Club III"`: one exact published team.
 - `team-results` and `team-statistics`: same group parameters plus --team-id 123 --team-name "Example Club III"; --half gesamt (default), vr or rr.

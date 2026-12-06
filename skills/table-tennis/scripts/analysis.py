@@ -2,7 +2,7 @@
 from collections import Counter
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
-from mytt_client import APIError, MissingMeeting, rows
+from mytt_client import APIError, MissingMeeting, identifier, rows, season_code
 
 
 def local_date(value):
@@ -21,16 +21,36 @@ def team_by_name(teams, name):
     return matches[0]
 
 
-def next_matches(client, club_number, association, season, team_names, day=None, today=None):
-    if not isinstance(team_names, (list, tuple)) or not 1 <= len(team_names) <= 8 or not all(
-        isinstance(n, str) and n for n in team_names
-    ):
-        raise ValueError("Provide 1..8 exact team names")
-    teams = client.teams(club_number, association, season)
-    names = team_names
-    selected = [team_by_name(teams, name) for name in dict.fromkeys(names)]
+def next_matches(client, club_number, association, season, team_names=None, day=None, today=None,
+                 *, team_ids=None):
+    """Use known season-specific IDs directly, or resolve exact club team names."""
+    if (team_names is None) == (team_ids is None):
+        raise ValueError("Provide either exact team names or team IDs, not both")
     today = today or datetime.now(ZoneInfo("Europe/Berlin")).date()
-    target = date.fromisoformat(day) if day else None
+    target = date.fromisoformat(day) if day is not None else None
+    if day is not None and day != target.isoformat():
+        raise ValueError("Expected date YYYY-MM-DD")
+    if team_ids is not None:
+        if not isinstance(season, str):
+            raise ValueError("Explicit season is required with team IDs")
+        season_code(season)
+        if club_number is not None or association is not None:
+            raise ValueError("Do not supply club number or association with team IDs")
+        if not isinstance(team_ids, (list, tuple)) or not 1 <= len(team_ids) <= 8:
+            raise ValueError("Provide 1..8 verified team IDs")
+        ids = [identifier(t) for t in team_ids]
+        selected = [{"team_id": t, "season": season.replace("--", "/")}
+                    for t in dict.fromkeys(ids)]
+    else:
+        if not isinstance(team_names, (list, tuple)) or not 1 <= len(team_names) <= 8 or not all(
+            isinstance(n, str) and n.strip() for n in team_names
+        ):
+            raise ValueError("Provide 1..8 exact team names")
+        if club_number is None or association is None:
+            raise ValueError("Exact team names require club number and association")
+        season_code(season)
+        teams = client.teams(club_number, association, season)
+        selected = [team_by_name(teams, name) for name in dict.fromkeys(team_names)]
     result = []
     for team in selected:
         for meeting in client.team_schedule(team["team_id"], season):

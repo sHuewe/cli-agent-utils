@@ -5,11 +5,29 @@ club = "Example club"
 club_number = "12345" # replace with verified clubnr
 association = "WTTV"
 player = "Example player"
-default_team = 2
-teams = [2, 3]
+default_team = "2" # alias into the teams table below
 # Optional current TTR supplied by the user (not Q-TTR):
 # ttr = 1200
 # ttr_date = 2026-12-06
+
+# Explicit aliases, not API names or IDs. Replace example IDs with verified
+# club-teams values. IDs and group/league metadata are valid for their season.
+[skills.config.table-tennis.teams."2"]
+name = "Erwachsene II (4er)"
+season = "26--27"
+# team_id = "1234567"
+# group_id = "123456"
+# league_name = "Example league"
+
+[skills.config.table-tennis.teams."3"]
+name = "Erwachsene III (4er)"
+season = "26--27"
+# team_id = "2345678"
+# group_id = "234567"
+# league_name = "Example league"
+# At least a verified exact name or an ID with season is needed per alias.
+# Refresh IDs for a new season; never infer them from the alias.
+# Remove old numeric teams arrays when migrating.
 
 # Optional named UTF-8 data files; names are relative to the dedicated
 # workspace/.cli-agent/context directory, then the global cli-agent/context.

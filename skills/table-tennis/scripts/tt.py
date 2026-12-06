@@ -69,11 +69,13 @@ def parser():
     q = sub.add_parser("match-report")
     q.add_argument("--meeting-id", required=True)
     q = sub.add_parser("next-matches")
-    q.add_argument("--club-number", required=True)
-    q.add_argument("--association", required=True)
-    q.add_argument("--team", action="append", required=True, help="Exact team name; repeat for multiple teams")
-    q.add_argument("--season", default=current_season())
-    q.add_argument("--date", help="Local date YYYY-MM-DD; otherwise next scheduled date")
+    q.add_argument("--club-number", help="Required for exact team names only")
+    q.add_argument("--association", help="Required for exact team names only")
+    selection = q.add_mutually_exclusive_group(required=True)
+    selection.add_argument("--team", action="append", help="Exact club-teams team_name; repeat for multiple teams")
+    selection.add_argument("--team-id", action="append", help="Verified season-specific team ID; repeat for multiple teams")
+    q.add_argument("--season", help="Required for team IDs; defaults to current season for exact names")
+    q.add_argument("--date", help="Filter to exactly this local date YYYY-MM-DD; OMIT for next upcoming match")
     q = sub.add_parser("team-analysis")
     team_args(q)
     q.add_argument("--half", required=True, choices=["vr", "rr"])
@@ -188,7 +190,9 @@ def dispatch(a, c):
     if cmd == "match-report":
         return c.meeting(a.meeting_id)
     if cmd == "next-matches":
-        return next_matches(c, a.club_number, a.association, a.season, a.team, a.date)
+        season = a.season if a.team_id is not None else a.season or current_season()
+        return next_matches(c, a.club_number, a.association, season, a.team, a.date,
+                            team_ids=a.team_id)
     group = (a.association, a.season, a.league, a.group_id)
     if cmd in {"group-roster", "team-roster"}:
         roster = c.roster(*group, a.half)

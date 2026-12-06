@@ -177,6 +177,51 @@ class TestSkill(unittest.TestCase):
         self.assertEqual(len(result), 2)
         self.assertEqual(c.requests, 3)
 
+    def test_next_matches_by_id_no_club_lookup(self):
+        opener = FakeOpener([{"data": [
+            {"opponent_team_id": "4", "date": "2026-12-04T10:00:00Z"},
+            {"opponent_team_id": "5", "date": "2026-12-11T18:45:00Z"},
+            {"opponent_team_id": "6", "date": "2027-01-09T17:30:00Z"}]}])
+        client = MyTTClient(opener=opener)
+        result = next_matches(client, None, None, "26--27", team_ids=["3141196"],
+                              today=date(2026, 12, 6))
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0]["own_team"], {"team_id": "3141196", "season": "26/27"})
+        self.assertEqual(result[0]["meeting"]["opponent_team_id"], "5")
+        self.assertEqual(result[0]["local_date"], "2026-12-11")
+        self.assertEqual(client.requests, 1)
+        self.assertEqual(urlsplit(opener.calls[0].full_url).path, "/api/ttr/team/schedule")
+        self.assertEqual(parse_qs(urlsplit(opener.calls[0].full_url).query),
+                         {"teamId": ["3141196"], "season": ["26--27"]})
+
+    def test_next_matches_by_id_multiple_and_date(self):
+        opener = FakeOpener([
+            {"data": [{"opponent_team_id": "4", "date": "2026-12-07T10:00:00Z"}]},
+            {"data": [{"opponent_team_id": "5", "date": "2026-12-07T11:00:00Z"}]}])
+        client = MyTTClient(opener=opener)
+        result = next_matches(client, None, None, "26--27", day="2026-12-07",
+                              team_ids=["2", "3", "2"])
+        self.assertEqual(len(result), 2)
+        self.assertEqual(client.requests, 2)
+
+    def test_next_matches_cli_by_id_validation(self):
+        from tt import parser, dispatch
+        client = MyTTClient(opener=FakeOpener([]))
+        for argv in (["--team-id", "2"], ["--team-id", "?", "--season", "26--27"],
+                     ["--team-id", "2", "--season", "26--27", "--club-number", "1"],
+                     ["--team", "Adults II"], ["--team-id", "2", "--season", "26--27",
+                                                "--date", "20261207"]):
+            with self.assertRaises(ValueError):
+                dispatch(parser().parse_args(["next-matches", *argv]), client)
+        with self.assertRaises(SystemExit):
+            parser().parse_args(["next-matches", "--team-id", "2", "--team", "Adults II"])
+        self.assertEqual(client.requests, 0)
+        client = MyTTClient(opener=FakeOpener([{"data": []}]))
+        args = parser().parse_args(["next-matches", "--team-id", "3141196", "--season", "26--27"])
+        self.assertIsNone(args.date)
+        self.assertEqual(dispatch(args, client), [])
+        self.assertEqual(client.requests, 1)
+
     def test_missing_report_fallback(self):
         opener = FakeOpener([
             {"data": {"teampools": [{"team_name": "Example III", "teampool": [
