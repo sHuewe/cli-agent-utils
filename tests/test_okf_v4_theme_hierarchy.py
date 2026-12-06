@@ -89,7 +89,7 @@ def test_capacity_driven_layout_and_reachability(tmp_path, count):
     assert b"Doctrines" in artifacts["index.md"]
     assert b"Themes" in artifacts["index.md"]
     assert not any(path.startswith("themen/") for path in artifacts)
-    assert all(len(re.findall(rb"^- \\[", raw, re.M)) <= MAX_INDEX_ENTRIES
+    assert all(len(re.findall(rb"^- \[", raw, re.M)) <= MAX_INDEX_ENTRIES
                for path, raw in artifacts.items() if path.endswith(".md"))
     if count > 80:
         # Even one tag shared by all concepts must not create an oversized page.
@@ -98,7 +98,7 @@ def test_capacity_driven_layout_and_reachability(tmp_path, count):
     concept_paths = {c["path"] for c in inventory}
     def descendants(path):
         result = set()
-        for target in re.findall(rb"^- .*?\\]\\(([^)]+)\\)", artifacts[path], re.M):
+        for target in re.findall(rb"^- .*?\]\(([^)]+)\)", artifacts[path], re.M):
             resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), target.decode()))
             if resolved in concept_paths:
                 result.add(resolved)
