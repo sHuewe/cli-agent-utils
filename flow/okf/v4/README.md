@@ -245,6 +245,11 @@ cli-agent-flow run flow/okf/v4/phase-c.toml --workspace .
 6. `parent_tasks` / `organize_parents` and `root_tasks` / `organize_roots`
    build genuine semantic parent folders over those refined groups. A parent
    has 2–12 children and the theme root has at most 12 branches when grouped.
+   Each tree-model request receives at most 24 existing nodes and three
+   example theme titles per node, keeping prompts and tree decisions small.
+   These limits apply to both parent and root organization. Changing them
+   regenerates only affected tree tasks; existing link, theme-group, refinement
+   and description checkpoints remain reusable.
    No LLM-generated paths are accepted. Both tree passes check exact coverage,
    depth, cycles, duplicate references and reachability.
 7. `publish_indexes` validates links/IDs, resolves removed-concept path
