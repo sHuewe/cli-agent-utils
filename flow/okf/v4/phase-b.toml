@@ -25,6 +25,11 @@ output = "okf-v4/state-b/source-repair/proposals/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["source-repair"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -61,6 +66,11 @@ output = "okf-v4/state-b/summaries/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["summary"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -79,6 +89,11 @@ output = "okf-v4/state-b/reviews/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["quality"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -115,6 +130,11 @@ output = "okf-v4/state-b/merges/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["merge"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -152,6 +172,11 @@ output = "okf-v4/state-b/final/verification/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["verification"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -178,6 +203,11 @@ output = "okf-v4/state-b/repair-1/proposals/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["repair"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -215,6 +245,11 @@ output = "okf-v4/state-b/repair-1/verification/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["verification"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -241,6 +276,11 @@ output = "okf-v4/state-b/repair-2/proposals/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["repair"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -278,6 +318,11 @@ output = "okf-v4/state-b/repair-2/verification/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["verification"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]
@@ -314,6 +359,11 @@ output = "okf-v4/state-b/final/summaries/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "read"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["summary"]
+retries = 2
+timeout_seconds = 30
 [steps.tool_policy]
 allowed_tools = ["os__read_file"]
 [steps.vars]

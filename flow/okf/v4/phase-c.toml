@@ -22,6 +22,11 @@ output = "okf-v4/state-c/links/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "none"
 response_format = "json"
+[steps.output_validator]
+path = "flow/okf/v4/validate_output.py"
+args = ["links"]
+retries = 2
+timeout_seconds = 30
 [steps.vars]
 concept = "${item}"
 

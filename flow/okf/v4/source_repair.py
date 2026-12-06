@@ -480,6 +480,26 @@ def _diagnose_proposals(workspace: Path, *,
     )}
 
 
+def validate_source_repair(proposal: object, task: dict) -> bytes | None:
+    _check_proposal_identity(proposal, task)
+    action = proposal.get("action")
+    title = proposal.get("title")
+    body = proposal.get("markdown")
+    if task["kind"] == "existing":
+        if action not in ("keep", "rewrite") or not isinstance(title, str):
+            raise ValueError(f"Invalid existing source repair action/title: {task['id']}")
+        if action == "keep":
+            if body != "":
+                raise ValueError("Keep proposal cannot carry revised Markdown.")
+            return None
+        return _existing_repair_markdown(task["title"], title, body)
+    if action != "rewrite" or not isinstance(title, str) or not title.strip():
+        raise ValueError(f"Missing source item requires a new concept: {task['id']}")
+    content = _source_repair_markdown(title, body)
+    slugify(title)
+    return content
+
+
 def apply(workspace: Path, tasks: dict, *, phase_a: str = PHASE_A,
           state: str = STATE, destination: str = DESTINATION,
           require_coverage: bool = False, skip_coverage: bool = False) -> dict:
@@ -506,28 +526,16 @@ def apply(workspace: Path, tasks: dict, *, phase_a: str = PHASE_A,
         ).read_text(encoding="utf-8"))
         # Exact completeness is mandatory. Only KI ordering in the model's
         # response is non-authoritative; canonical Phase-A order is retained.
-        _check_proposal_identity(proposal, task)
-        action = proposal.get("action")
+        content = validate_source_repair(proposal, task)
         title = proposal.get("title")
-        body = proposal.get("markdown")
         if task["kind"] == "existing":
             old = by_id[task["id"]]
-            if action not in ("keep", "rewrite") or not isinstance(title, str):
-                raise ValueError(
-                    f"Invalid existing source repair action/title: {task['id']}"
-                )
-            if action == "keep":
-                if body != "":
-                    raise ValueError("Keep proposal cannot carry revised Markdown.")
-                # A keep review cannot rename a concept: no output is changed.
+            if content is None:
                 continue
-            content = _existing_repair_markdown(old["title"], title, body)
             files[old["path"]] = content
             new_concepts[old["id"]] = {**old, "sha256": sha(content)}
         else:
-            if action != "rewrite" or not isinstance(title, str) or not title.strip():
-                raise ValueError(f"Missing source item requires a new concept: {task['id']}")
-            content = _source_repair_markdown(title, body)
+            assert content is not None
             slug = task["id"].split(":", 1)[0]
             path = (f"doctrines/{slug}/recovered/{slugify(title)}-"
                     f"{task['id'].rsplit('-', 1)[-1][:10]}.md")
