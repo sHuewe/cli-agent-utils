@@ -1,6 +1,6 @@
 ---
 name: table-tennis
-description: Research German table tennis clubs, teams, schedules, registered lineups with Q-TTR, standings, match reports and likely opponent lineups; calculate TTR event changes and scenarios offline.
+description: Research German table tennis clubs, teams, schedules, registered lineups with Q-TTR, standings, match reports and likely opponent lineups; calculate singles win probabilities, TTR event changes and four-player Bundessystem team forecasts offline.
 ---
 
 # Table tennis
@@ -27,6 +27,12 @@ Ratings retrieved by these anonymous data scripts from published rosters or rank
 ## TTR
 
 Use ttr-calculate for one completed event and ttr-scenarios for prospective outcomes. All rated singles in one event use the ratings before that event; don't round individual changes or include doubles/unrated walkovers. Supply K (default 16 for established adults; confirm if unsure) and rating kind. If ratings are Q-TTR, results are estimates. Scenario probabilities assume independent singles. Do not claim daily rating/history, login or premium access.
+
+## Win probabilities and team forecasts
+
+Use `win-probability` for two known ratings and `simulate-bundessystem` for a complete four-player team encounter. Both are offline, deterministic given inputs and seed. Reuse user-provided ratings; do not make HTTP requests when sufficient ratings are already available. Supply home and away ratings in actual singles lineup order (positions 1–4), not sorted by TTR. Verify the match uses the full ten-game Bundessystem (two doubles, eight singles), not Werner-Scheffler or a match ending at the winning point.
+
+By default simulate 100 complete team matches with seed 0. Provide known doubles positions in D1, D2 order when available; otherwise the explicit assumption is 1+2 and 3+4 on both sides. Doubles probabilities are estimated from the arithmetic mean TTR of each pair, not official ratings; no form, chemistry or home advantage adjustments. All ten games are independent at fixed ratings. Report the most frequent simulated scores, their counts/probabilities, and overall home win/draw/away win. Include the exact conditional model probabilities (Poisson-binomial) to distinguish sampling noise from model assumptions; rank by simulation frequency or label the exact model ranking separately. Never present these as guaranteed or calibrated real-world probabilities. Use rating-kind ttr/qttr/estimate according to the actual input data.
 
 ## Boundaries
 

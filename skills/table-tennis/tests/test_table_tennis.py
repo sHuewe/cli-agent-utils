@@ -1,4 +1,5 @@
 import io
+import math
 import json
 from pathlib import Path
 import sys
@@ -10,6 +11,7 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 from mytt_client import MyTTClient, APIError, MissingMeeting
 from ttr import calculate, scenarios, win_probability
+from simulation import simulate_bundessystem
 from analysis import analyze_team, next_matches, select_pool, summarize
 
 
@@ -37,6 +39,78 @@ class TestSkill(unittest.TestCase):
         self.assertEqual([r["probability"] for r in out["scenarios"]], [.25, .5, .25])
         with self.assertRaises(ValueError):
             calculate(1200, [1200], 2)
+
+    def test_win_probability_cli_is_offline(self):
+        from tt import parser, dispatch
+        client = MyTTClient(opener=FakeOpener([]))
+        args = parser().parse_args(["win-probability", "--player", "1200",
+                                   "--opponent", "1300", "--rating-kind", "ttr"])
+        out = dispatch(args, client)
+        self.assertAlmostEqual(out["player_win_probability"], 1/(1+10**(100/150)))
+        self.assertAlmostEqual(out["player_win_probability"] + out["opponent_win_probability"], 1)
+        self.assertEqual(out["rating_kind"], "ttr")
+        self.assertEqual(client.requests, 0)
+        self.assertEqual(win_probability(1200, 1200), .5)
+
+    def test_bundessystem_equal_teams_exact_distribution_and_seed(self):
+        out = simulate_bundessystem([1200]*4, [1200]*4)
+        self.assertEqual(out, simulate_bundessystem([1200]*4, [1200]*4))
+        self.assertEqual(out["n"], 100)
+        self.assertEqual(out["games_played"], 10)
+        self.assertEqual([g["game"] for g in out["games"]],
+                         ["DA1-DB1", "DA2-DB2", "A1-B2", "A2-B1", "A3-B4",
+                          "A4-B3", "A1-B1", "A2-B2", "A3-B3", "A4-B4"])
+        self.assertTrue(all(g["home_win_probability"] == .5 for g in out["games"]))
+        self.assertEqual(sum(r["count"] for r in out["outcomes"]), 100)
+        self.assertEqual(len(out["outcomes"]), 11)
+        self.assertEqual([r["count"] for r in out["outcomes"]],
+                         sorted((r["count"] for r in out["outcomes"]), reverse=True))
+        for row in out["outcomes"]:
+            self.assertEqual(row["home"] + row["away"], 10)
+            self.assertEqual(row["mc_probability"], row["count"] / 100)
+            self.assertAlmostEqual(row["model_probability"], math.comb(10, row["home"])/1024)
+        self.assertEqual(out["most_likely_model_scores"][0], "5:5")
+        self.assertAlmostEqual(out["model"]["draw"], 252/1024)
+        self.assertAlmostEqual(out["model"]["home_win"], out["model"]["away_win"])
+        self.assertAlmostEqual(sum(out["mc"].values()), 1)
+
+    def test_bundessystem_lineup_order_and_doubles(self):
+        home, away = [1400, 1100, 1300, 1000], [1200, 1350, 1050, 1250]
+        out = simulate_bundessystem(home, away, home_doubles=[1, 4, 2, 3],
+                                   away_doubles=[1, 3, 2, 4])
+        self.assertEqual(out["home_ratings"], home)
+        self.assertEqual(out["games"][0]["home_positions"], [1, 4])
+        self.assertEqual(out["games"][0]["home_effective_rating"], 1200)
+        self.assertEqual(out["games"][0]["away_effective_rating"], 1125)
+        self.assertAlmostEqual(out["games"][0]["home_win_probability"], win_probability(1200, 1125))
+        self.assertEqual(out["games"][2]["away_effective_rating"], 1350)
+        self.assertAlmostEqual(out["games"][2]["home_win_probability"], win_probability(1400, 1350))
+        mirror = simulate_bundessystem(away, home, home_doubles=[1, 3, 2, 4],
+                                      away_doubles=[1, 4, 2, 3])
+        self.assertAlmostEqual(out["model"]["home_win"], mirror["model"]["away_win"])
+        self.assertAlmostEqual(sum(row["model_probability"] for row in out["outcomes"]), 1)
+
+    def test_bundessystem_validation_and_cli(self):
+        from tt import parser, dispatch
+        client = MyTTClient(opener=FakeOpener([]))
+        args = parser().parse_args(["simulate-bundessystem", "--home", "1400", "1300", "1200", "1100",
+                                   "--away", "1300", "1200", "1100", "1000",
+                                   "--n", "200", "--seed", "42", "--home-doubles", "1", "4", "2", "3",
+                                   "--rating-kind", "qttr"])
+        out = dispatch(args, client)
+        self.assertEqual(out["n"], 200)
+        self.assertEqual(out["seed"], 42)
+        self.assertEqual(out["rating_kind"], "qttr")
+        self.assertEqual(client.requests, 0)
+        self.assertGreater(out["model"]["home_win"], out["model"]["away_win"])
+        for kwargs in ({"n": 0}, {"n": 100001}, {"seed": -1},
+                       {"home_doubles": [1, 1, 3, 4]}, {"away_doubles": [0, 2, 3, 4]}):
+            with self.assertRaises(ValueError):
+                simulate_bundessystem([1200]*4, [1200]*4, **kwargs)
+        with self.assertRaises(ValueError):
+            simulate_bundessystem([1200]*3, [1200]*4)
+        with self.assertRaises(ValueError):
+            simulate_bundessystem([1200, 1200, 1200, -1], [1200]*4)
 
     def test_routes_and_cache(self):
         opener = FakeOpener([{"results": [{"clubnr": "1", "clubname": "Example"}]},

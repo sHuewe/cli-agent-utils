@@ -7,7 +7,8 @@ import sys
 from zoneinfo import ZoneInfo
 from analysis import analyze_team, next_matches, select_pool
 from mytt_client import APIError, MyTTClient
-from ttr import calculate, scenarios
+from ttr import calculate, scenarios, win_probability
+from simulation import simulate_bundessystem
 
 def current_season():
     now = datetime.now(ZoneInfo("Europe/Berlin"))
@@ -86,11 +87,34 @@ def parser():
             q.add_argument("--wins", required=True, type=int)
         else:
             q.add_argument("--target", type=int)
+    q = sub.add_parser("win-probability", help="Offline TTR singles win probability")
+    q.add_argument("--player", required=True, type=int)
+    q.add_argument("--opponent", required=True, type=int)
+    q.add_argument("--rating-kind", choices=["ttr", "qttr", "estimate"], default="estimate")
+    q = sub.add_parser("simulate-bundessystem", help="Simulate all ten games in a four-player team match")
+    q.add_argument("--home", required=True, nargs=4, type=int, help="Four TTRs in lineup order")
+    q.add_argument("--away", required=True, nargs=4, type=int, help="Four TTRs in lineup order")
+    q.add_argument("--n", type=int, default=100)
+    q.add_argument("--seed", type=int, default=0)
+    q.add_argument("--home-doubles", nargs=4, type=int, default=[1, 2, 3, 4],
+                   help="Positions of D1 pair then D2 pair")
+    q.add_argument("--away-doubles", nargs=4, type=int, default=[1, 2, 3, 4],
+                   help="Positions of D1 pair then D2 pair")
+    q.add_argument("--rating-kind", choices=["ttr", "qttr", "estimate"], default="estimate")
     return p
 
 
 def dispatch(a, c):
     cmd = a.command
+    if cmd == "win-probability":
+        p = win_probability(a.player, a.opponent)
+        return {"player": a.player, "opponent": a.opponent,
+                "player_win_probability": p, "opponent_win_probability": 1-p,
+                "rating_kind": a.rating_kind, "scope": "one rated singles match"}
+    if cmd == "simulate-bundessystem":
+        return {**simulate_bundessystem(a.home, a.away, a.n, a.seed,
+                                       a.home_doubles, a.away_doubles),
+                "rating_kind": a.rating_kind}
     if cmd.startswith("ttr-"):
         result = (calculate(a.player, a.opponents, a.wins, a.k) if cmd == "ttr-calculate"
                   else scenarios(a.player, a.opponents, a.k, a.target))
