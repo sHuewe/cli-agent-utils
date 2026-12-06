@@ -67,24 +67,23 @@ class TestSkill(unittest.TestCase):
         with self.assertRaisesRegex(APIError, "budget"):
             c.team_players("2")
 
-    def test_profile_and_timezone(self):
+    def test_next_matches_timezone(self):
         opener = FakeOpener([{"data": [{"season": "26/27", "team_id": "2", "team_name": "Adults II"}]},
                              {"data": [{"opponent_team_id": "3", "date": "2026-12-06T23:30:00Z"}]}])
         c = MyTTClient(opener=opener)
-        result = next_matches(c, {"club_number": "1", "association": "WTTV", "default_team": "Adults II"},
-                              "26--27", "2026-12-07", today=date(2026, 12, 6))
+        result = next_matches(c, "1", "WTTV", "26--27", ["Adults II"],
+                              "2026-12-07", today=date(2026, 12, 6))
         self.assertEqual(result[0]["meeting"]["opponent_team_id"], "3")
 
-    def test_multiple_profile_teams(self):
+    def test_multiple_explicit_teams(self):
         opener = FakeOpener([{"data": [
             {"season": "26/27", "team_id": "2", "team_name": "Adults II"},
             {"season": "26/27", "team_id": "3", "team_name": "Adults III"}]},
             {"data": [{"opponent_team_id": "4", "date": "2026-12-07T10:00:00Z"}]},
             {"data": [{"opponent_team_id": "5", "date": "2026-12-07T11:00:00Z"}]}])
         c = MyTTClient(opener=opener)
-        result = next_matches(c, {"club_number": "1", "association": "WTTV",
-                              "default_team": "Adults II", "teams": ["Adults II", "Adults III"]},
-                              "26--27", "2026-12-07", all_teams=True)
+        result = next_matches(c, "1", "WTTV", "26--27", ["Adults II", "Adults III"],
+                              "2026-12-07")
         self.assertEqual(len(result), 2)
         self.assertEqual(c.requests, 3)
 
@@ -103,6 +102,21 @@ class TestSkill(unittest.TestCase):
         self.assertEqual(out["usable_reports"], 0)
         self.assertEqual(out["candidates"][0]["season_appearances"], 4)
         self.assertIsNone(out["average_qttr"])
+
+    def test_cli_explicit_fixture_args(self):
+        from tt import parser
+        args = parser().parse_args(["next-matches", "--club-number", "1",
+            "--association", "WTTV", "--team", "Adults II", "--team", "Adults III"])
+        self.assertEqual(args.team, ["Adults II", "Adults III"])
+        self.assertFalse(hasattr(args, "profile"))
+
+    def test_cli_roster_rating_kind(self):
+        from tt import parser, dispatch
+        args = parser().parse_args(["team-roster", "--association", "WTTV", "--season", "26--27",
+            "--league", "League", "--group-id", "5", "--half", "vr", "--team-name", "Example III"])
+        c = MyTTClient(opener=FakeOpener([{"data": {"teampools": [
+            {"team_name": "Example III", "teampool": [{"player_qttr": 1234}]}]}}]))
+        self.assertEqual(dispatch(args, c)["rating_kind"], "qttr")
 
     def test_lineup(self):
         pool = {"team_name": "Example III", "teampool": [

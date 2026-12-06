@@ -1,0 +1,12 @@
+# Copy relevant values into user config.toml or .cli-agent/project.toml.
+# Requires cli-agent skill context support. Not read directly by scripts.
+[skills.config.table-tennis]
+club = "Example club"
+club_number = "12345" # replace with verified clubnr
+association = "WTTV"
+player = "Example player"
+default_team = 2
+teams = [2, 3]
+# Optional current TTR supplied by the user (not Q-TTR):
+# ttr = 1200
+# ttr_date = 2026-12-06

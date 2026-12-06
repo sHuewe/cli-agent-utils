@@ -21,16 +21,13 @@ def team_by_name(teams, name):
     return matches[0]
 
 
-def next_matches(client, profile, season, day=None, team_name=None, today=None, all_teams=False):
-    teams = client.teams(profile["club_number"], profile["association"], season)
-    if all_teams and team_name:
-        raise ValueError("Select either a specific team or all configured teams")
-    names = (profile.get("teams") or [profile["default_team"]]) if all_teams else [
-        team_name or profile["default_team"]]
-    if not isinstance(names, list) or not 1 <= len(names) <= 8 or not all(
-        isinstance(n, str) and n for n in names
+def next_matches(client, club_number, association, season, team_names, day=None, today=None):
+    if not isinstance(team_names, (list, tuple)) or not 1 <= len(team_names) <= 8 or not all(
+        isinstance(n, str) and n for n in team_names
     ):
-        raise ValueError("Profile teams must list 1..8 exact team names")
+        raise ValueError("Provide 1..8 exact team names")
+    teams = client.teams(club_number, association, season)
+    names = team_names
     selected = [team_by_name(teams, name) for name in dict.fromkeys(names)]
     today = today or datetime.now(ZoneInfo("Europe/Berlin")).date()
     target = date.fromisoformat(day) if day else None

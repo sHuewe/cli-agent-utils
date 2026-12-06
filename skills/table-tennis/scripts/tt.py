@@ -4,28 +4,15 @@ from datetime import datetime
 import json
 from pathlib import Path
 import sys
-import tomllib
 from zoneinfo import ZoneInfo
 from analysis import analyze_team, next_matches, select_pool
 from mytt_client import APIError, MyTTClient
 from ttr import calculate, scenarios
 
-ROOT = Path(__file__).resolve().parent.parent
-
-
 def current_season():
     now = datetime.now(ZoneInfo("Europe/Berlin"))
     year = now.year if now.month >= 7 else now.year - 1
     return f"{year%100:02d}--{(year+1)%100:02d}"
-
-
-def load_profile(path):
-    with Path(path).open("rb") as f:
-        p = tomllib.load(f).get("profile")
-    if not isinstance(p, dict) or not all(isinstance(p.get(k), str) and p[k] for k in (
-            "club_number", "association", "default_team")):
-        raise ValueError("Profile needs club_number, association and exact default_team")
-    return p
 
 
 def group_args(p):
@@ -78,11 +65,10 @@ def parser():
     q.add_argument("--group-id", required=True)
     q = sub.add_parser("match-report")
     q.add_argument("--meeting-id", required=True)
-    q = sub.add_parser("my-next-match")
-    q.add_argument("--profile", default=ROOT / "profile.toml", type=Path)
-    group = q.add_mutually_exclusive_group()
-    group.add_argument("--team", help="Exact team name overrides profile default")
-    group.add_argument("--all-teams", action="store_true", help="Check all configured teams")
+    q = sub.add_parser("next-matches")
+    q.add_argument("--club-number", required=True)
+    q.add_argument("--association", required=True)
+    q.add_argument("--team", action="append", required=True, help="Exact team name; repeat for multiple teams")
     q.add_argument("--season", default=current_season())
     q.add_argument("--date", help="Local date YYYY-MM-DD; otherwise next scheduled date")
     q = sub.add_parser("team-analysis")
@@ -123,18 +109,20 @@ def dispatch(a, c):
         return c.table(a.association, a.group_id)
     if cmd == "match-report":
         return c.meeting(a.meeting_id)
-    if cmd == "my-next-match":
-        return next_matches(c, load_profile(a.profile), a.season, a.date, a.team, all_teams=a.all_teams)
+    if cmd == "next-matches":
+        return next_matches(c, a.club_number, a.association, a.season, a.team, a.date)
     group = (a.association, a.season, a.league, a.group_id)
     if cmd in {"group-roster", "team-roster"}:
         roster = c.roster(*group, a.half)
-        return roster if cmd == "group-roster" else {
-            "team": select_pool(roster, a.team_name), "half": a.half, "head_infos": roster["head_infos"]}
+        return ({**roster, "rating_kind": "qttr"} if cmd == "group-roster" else {
+            "team": select_pool(roster, a.team_name), "half": a.half, "head_infos": roster["head_infos"],
+            "rating_kind": "qttr"})
     if cmd in {"team-results", "team-statistics"}:
         return c.team_detail(*group, a.team_id, a.team_name, a.half,
                              "spielplan" if cmd == "team-results" else "spielerbilanzen")
     if cmd == "team-analysis":
-        return analyze_team(c, *group, a.team_id, a.team_name, a.half, a.last_matches, a.squad_size)
+        return {**analyze_team(c, *group, a.team_id, a.team_name, a.half, a.last_matches, a.squad_size),
+                "rating_kind": "qttr"}
     raise ValueError("Unknown command")
 
 
