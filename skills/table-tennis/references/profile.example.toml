@@ -1,0 +1,10 @@
+# Copy to table-tennis/profile.toml locally (not tracked), or pass as an input.
+[profile]
+club_number = "12345" # replace with verified clubnr from search-club
+association = "WTTV"
+default_team = "Erwachsene II" # exact team_name from club-teams
+# Optional informational fields for the agent:
+club = "Example club"
+player = "Example player"
+teams = ["Erwachsene II", "Erwachsene III"]
+# Optional player_id, if known from search-player

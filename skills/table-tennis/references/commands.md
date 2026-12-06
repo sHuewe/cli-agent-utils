@@ -1,0 +1,20 @@
+# Commands
+
+All examples run from the skill root; arguments after scripts/tt.py correspond to the script tool's args. IDs below are placeholders. Python 3.11+ with system timezone data (Europe/Berlin); no pip dependencies. Global --output goes before the command.
+
+- `search-club --name Fritzdorf` and `search-player --name "Example Player"`: targeted anonymous search, optional --page.
+- `club-teams --club-number 12345 --association WTTV --season 26--27`: exact season filter, team_id, group_id, team_name and league_name.
+- `team-players --team-id 123`: names and rank, no guaranteed Q-TTR.
+- `team-schedule --team-id 123 --season 26--27`: opponent IDs and dates.
+- `club-schedule --club-number 12345 --association WTTV --season 26--27`: fixtures across the club.
+- `my-next-match --date 2026-12-07 --team "Erwachsene II"`: optional profile (default skill-root profile.toml), optional --profile path. Omit date for next fixture, omit team for default.
+- `group-roster --association WTTV --season 26--27 --league "Example League" --group-id 456 --half vr`: published roster pools and Q-TTR.
+- `team-roster --association WTTV --season 26--27 --league "Example League" --group-id 456 --half vr --team-name "Example Club III"`: one exact published team.
+- `team-results` and `team-statistics`: same group parameters plus --team-id 123 --team-name "Example Club III"; --half gesamt (default), vr or rr.
+- `league-table --association WTTV --group-id 456`: standings.
+- `match-report --meeting-id 789`: meeting detail as supplied by the anonymous endpoint; may lack historical results.
+- `team-analysis --association WTTV --season 26--27 --league "Example League" --group-id 456 --team-id 123 --team-name "Example Club III" --half vr --squad-size 4 --last-matches 5`: bounded heuristic. Exact team name as used by the roster/schedule; group slug can be supplied as --league.
+- `ttr-calculate --player 1200 --opponents 1250 1300 --wins 1 --k 16 --rating-kind ttr`
+- `ttr-scenarios --player 1200 --opponents 1250 1300 --k 16 --target 1210 --rating-kind qttr`
+
+TTR calculations don't make any network requests. With mixed rating types choose estimate. The target option gives null when the target is impossible in the event.

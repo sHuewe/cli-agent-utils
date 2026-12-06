@@ -1,0 +1,161 @@
+"""CLI entry point. JSON output; Python 3.11+ standard library only."""
+import argparse
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+import tomllib
+from zoneinfo import ZoneInfo
+from analysis import analyze_team, next_matches, select_pool
+from mytt_client import APIError, MyTTClient
+from ttr import calculate, scenarios
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def current_season():
+    now = datetime.now(ZoneInfo("Europe/Berlin"))
+    year = now.year if now.month >= 7 else now.year - 1
+    return f"{year%100:02d}--{(year+1)%100:02d}"
+
+
+def load_profile(path):
+    with Path(path).open("rb") as f:
+        p = tomllib.load(f).get("profile")
+    if not isinstance(p, dict) or not all(isinstance(p.get(k), str) and p[k] for k in (
+            "club_number", "association", "default_team")):
+        raise ValueError("Profile needs club_number, association and exact default_team")
+    return p
+
+
+def group_args(p):
+    p.add_argument("--association", required=True)
+    p.add_argument("--season", default=current_season())
+    p.add_argument("--league", required=True, help="League name or URL slug")
+    p.add_argument("--group-id", required=True)
+
+
+def team_args(p):
+    group_args(p)
+    p.add_argument("--team-id", required=True)
+    p.add_argument("--team-name", required=True)
+
+
+def parser():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--output", type=Path, help="Optional JSON artifact path, e.g. /output/result.json")
+    sub = p.add_subparsers(dest="command", required=True)
+    for command in ("search-club", "search-player"):
+        q = sub.add_parser(command)
+        q.add_argument("--name", required=True)
+        q.add_argument("--page", type=int, default=1)
+    q = sub.add_parser("club-teams")
+    q.add_argument("--club-number", required=True)
+    q.add_argument("--association", required=True)
+    q.add_argument("--season", default=current_season())
+    q = sub.add_parser("club-schedule")
+    q.add_argument("--club-number", required=True)
+    q.add_argument("--association", required=True)
+    q.add_argument("--season", default=current_season())
+    q.add_argument("--club-slug", default="x")
+    q = sub.add_parser("team-players")
+    q.add_argument("--team-id", required=True)
+    q = sub.add_parser("team-schedule")
+    q.add_argument("--team-id", required=True)
+    q.add_argument("--season", default=current_season())
+    for command in ("group-roster", "team-roster"):
+        q = sub.add_parser(command)
+        group_args(q)
+        q.add_argument("--half", required=True, choices=["vr", "rr"])
+        if command == "team-roster":
+            q.add_argument("--team-name", required=True)
+    for command in ("team-results", "team-statistics"):
+        q = sub.add_parser(command)
+        team_args(q)
+        q.add_argument("--half", default="gesamt", choices=["gesamt", "vr", "rr"])
+    q = sub.add_parser("league-table")
+    q.add_argument("--association", required=True)
+    q.add_argument("--group-id", required=True)
+    q = sub.add_parser("match-report")
+    q.add_argument("--meeting-id", required=True)
+    q = sub.add_parser("my-next-match")
+    q.add_argument("--profile", default=ROOT / "profile.toml", type=Path)
+    q.add_argument("--team", help="Exact team name overrides profile default")
+    q.add_argument("--season", default=current_season())
+    q.add_argument("--date", help="Local date YYYY-MM-DD; otherwise next scheduled date")
+    q = sub.add_parser("team-analysis")
+    team_args(q)
+    q.add_argument("--half", required=True, choices=["vr", "rr"])
+    q.add_argument("--last-matches", type=int, default=5)
+    q.add_argument("--squad-size", type=int, required=True, choices=[2, 3, 4, 6])
+    for command in ("ttr-calculate", "ttr-scenarios"):
+        q = sub.add_parser(command)
+        q.add_argument("--player", required=True, type=int)
+        q.add_argument("--opponents", required=True, nargs="+", type=int)
+        q.add_argument("--k", default=16, type=int)
+        q.add_argument("--rating-kind", choices=["ttr", "qttr", "estimate"], default="estimate")
+        if command == "ttr-calculate":
+            q.add_argument("--wins", required=True, type=int)
+        else:
+            q.add_argument("--target", type=int)
+    return p
+
+
+def dispatch(a, c):
+    cmd = a.command
+    if cmd.startswith("ttr-"):
+        result = (calculate(a.player, a.opponents, a.wins, a.k) if cmd == "ttr-calculate"
+                  else scenarios(a.player, a.opponents, a.k, a.target))
+        return {**result, "rating_kind": a.rating_kind, "scope": "one rated event, no non-event adjustments"}
+    if cmd in {"search-club", "search-player"}:
+        return c.search("clubs" if cmd == "search-club" else "players", a.name, a.page)
+    if cmd == "club-teams":
+        return c.teams(a.club_number, a.association, a.season)
+    if cmd == "club-schedule":
+        return c.club_schedule(a.association, a.season, a.club_number, a.club_slug)
+    if cmd == "team-players":
+        return c.team_players(a.team_id)
+    if cmd == "team-schedule":
+        return c.team_schedule(a.team_id, a.season)
+    if cmd == "league-table":
+        return c.table(a.association, a.group_id)
+    if cmd == "match-report":
+        return c.meeting(a.meeting_id)
+    if cmd == "my-next-match":
+        return next_matches(c, load_profile(a.profile), a.season, a.date, a.team)
+    group = (a.association, a.season, a.league, a.group_id)
+    if cmd in {"group-roster", "team-roster"}:
+        roster = c.roster(*group, a.half)
+        return roster if cmd == "group-roster" else {
+            "team": select_pool(roster, a.team_name), "half": a.half, "head_infos": roster["head_infos"]}
+    if cmd in {"team-results", "team-statistics"}:
+        return c.team_detail(*group, a.team_id, a.team_name, a.half,
+                             "spielplan" if cmd == "team-results" else "spielerbilanzen")
+    if cmd == "team-analysis":
+        return analyze_team(c, *group, a.team_id, a.team_name, a.half, a.last_matches, a.squad_size)
+    raise ValueError("Unknown command")
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    client = MyTTClient()
+    try:
+        result = dispatch(args, client)
+        payload = {"command": args.command, "data": result, "sources": client.sources,
+                   "request_count": client.requests}
+        encoded = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+        if args.output:
+            args.output.write_text(encoded + "\n", encoding="utf-8")
+            print(json.dumps({"output": str(args.output), "request_count": client.requests}))
+        else:
+            if len(encoded.encode("utf-8")) > 60_000:
+                raise ValueError("Result too large for stdout; use --output /output/result.json")
+            print(encoded)
+        return 0
+    except (APIError, ValueError, OSError, KeyError, TypeError) as exc:
+        print(json.dumps({"error": str(exc), "request_count": client.requests}, ensure_ascii=False), file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
