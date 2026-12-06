@@ -151,3 +151,29 @@ def test_theme_group_validator_subprocess(tmp_path):
     assert verdict(tmp_path, OKF, "theme-groups", task, output) == {"valid": True}
     output["groups"][0]["theme_ids"][0] = "unknown"
     reject(tmp_path, OKF, "theme-groups", task, output, "unknown=")
+
+
+def test_navigation_validator_subprocesses(tmp_path):
+    description = "Covers operational planning and coordination responsibilities."
+    task = {"themes": [{"id": f"tag-{i}"} for i in range(30)],
+            "min_groups": 2, "max_groups": 3, "min_themes": 5, "max_themes": 24}
+    output = {"description": description, "groups": [
+        {"title": "Planning", "description": description, "theme_ids": [f"tag-{i}" for i in range(15)]},
+        {"title": "Coordination", "description": description, "theme_ids": [f"tag-{i}" for i in range(15, 30)]},
+    ]}
+    assert verdict(tmp_path, OKF, "navigation-refinement", task, output) == {"valid": True}
+    output["groups"][0]["theme_ids"][0] = "unknown"
+    reject(tmp_path, OKF, "navigation-refinement", task, output, "unknown=")
+    task = {"items": [{"id": "theme:planning"}]}
+    output = {"descriptions": [{"id": "theme:planning", "description": description}]}
+    assert verdict(tmp_path, OKF, "navigation-descriptions", task, output) == {"valid": True}
+    output["descriptions"][0]["description"] = "4 Concepts"
+    reject(tmp_path, OKF, "navigation-descriptions", task, output, "informative")
+    task = {"nodes": [{"id": "n-first"}, {"id": "n-second"}], "max_roots": 2,
+            "max_children": 12, "max_depth": 3}
+    output = {"roots": ["g1"], "groups": [
+        {"id": "g1", "title": "Operations", "description": description, "children": ["n-first", "n-second"]}
+    ]}
+    assert verdict(tmp_path, OKF, "navigation-tree", task, output) == {"valid": True}
+    output["groups"][0]["children"][0] = "g1"
+    reject(tmp_path, OKF, "navigation-tree", task, output, "cyclic")

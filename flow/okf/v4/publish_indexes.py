@@ -19,6 +19,7 @@ import tempfile
 
 from migrate_v3 import safe_path
 from theme_hierarchy import MAX_INDEX_ENTRIES, balanced_sizes, collect_themes, layout, read_hierarchy
+from navigation_tree import coverage, navigation_layout, read_navigation
 
 
 def _relative(current: str, target: str) -> str:
@@ -33,7 +34,8 @@ def _escape_label(value: str) -> str:
 
 
 def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
-           theme_groups: list[dict] | None = None) -> tuple[dict[str, bytes], dict]:
+           theme_groups: list[dict] | None = None,
+           navigation: dict | None = None) -> tuple[dict[str, bytes], dict]:
     concepts = catalog["concepts"]
     documents = catalog["documents"]
     identity = {c["id"]: c for c in concepts}
@@ -43,6 +45,7 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
     links: dict[str, list[str]] = {}
     logical_links: dict[str, list[str]] = {}
     inventory = []
+    descriptions = navigation["descriptions"] if navigation is not None else {}
     for c in sorted(concepts,key=lambda x:x["path"]):
         info = summaries[c["id"]]
         inventory.append({
@@ -53,7 +56,8 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
             "source_path":c["source_path"],
         })
 
-    def index(path: str, header: str, entries: list[tuple[str,str,str]]) -> None:
+    def index(path: str, header: str, entries: list[tuple[str,str,str]],
+              description: str = "") -> None:
         if path in artifacts or path in logical_links:
             raise ValueError(f"Index collision: {path}")
         logical_links[path] = [target for target, _, _ in entries]
@@ -68,17 +72,22 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
             for number, size in enumerate(balanced_sizes(len(entries), MAX_INDEX_ENTRIES), 1):
                 page = posixpath.join(posixpath.dirname(path), "_pages", f"{digest}-{number:04}.md")
                 label = f"{header} – entries {offset+1}–{offset+size}"
-                index(page, label, entries[offset:offset+size])
-                pages.append((page, label, f"{size} entries"))
+                page_entries = entries[offset:offset+size]
+                page_description = coverage([title for _, title, _ in page_entries])
+                index(page, label, page_entries, page_description)
+                pages.append((page, label, page_description))
                 offset += size
             # At extreme corpus sizes even the page directory can be large.
             # Recursively bound that directory without changing the root path.
             if len(pages) > MAX_INDEX_ENTRIES:
                 directory = posixpath.join(posixpath.dirname(path), "_pages", f"{digest}-directory.md")
-                index(directory, header + " – pages", pages)
-                pages = [(directory, header + " – pages", f"{len(entries)} entries")]
+                directory_description = description or coverage([title for _, title, _ in entries])
+                index(directory, header + " – pages", pages, directory_description)
+                pages = [(directory, header + " – pages", directory_description)]
             entries = pages
         rows = [f"# {_escape_label(header)}", ""]
+        if description:
+            rows.extend([_escape_label(description), ""])
         links[path] = []
         for target, title, description in entries:
             links[path].append(target)
@@ -88,6 +97,11 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
             rows.append("_No entries._")
         rows.append("")
         artifacts[path] = ("\n".join(rows)).encode("utf-8")
+
+    def scope_description(path, members):
+        return descriptions.get("index:" + path, coverage(
+            [c["title"] for c in sorted(members, key=lambda c: c["title"].casefold())]
+        ))
 
     # Nested semantic folders receive their own indexes; root-level
     # doctrine concepts are linked from the doctrine index itself.
@@ -103,7 +117,8 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
             continue
         index(ix,folder.split("/")[-1].replace("-"," ").title(),
               [(c["path"],c["title"],summaries[c["id"]]["summary"])
-               for c in sorted(members,key=lambda c:c["title"].casefold())])
+               for c in sorted(members,key=lambda c:c["title"].casefold())],
+              scope_description(ix, members))
 
     doc_entries=[]
     for doc in sorted(documents,key=lambda d:d["id"]):
@@ -117,39 +132,56 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
                  for c in sorted(own,key=lambda c:c["title"].casefold())]
         entries.extend((folder+"/index.md",
                         folder.split("/")[-1].replace("-"," ").title(),
-                        f"{len(folders[folder])} concepts")
+                        scope_description(folder+"/index.md", folders[folder]))
                        for folder in children)
-        index(root+"/index.md",slug.replace("-"," ").title(),entries)
-        count=len(own)+sum(len(folders[f]) for f in children)
-        doc_entries.append((root+"/index.md",slug.replace("-"," ").title(),
-                            f"{count} concepts"))
-    index("doctrines/index.md","Doctrines",doc_entries)
+        doc_description = scope_description(root+"/index.md", own + [
+            c for folder in children for c in folders[folder]
+        ])
+        index(root+"/index.md",slug.replace("-"," ").title(),entries,doc_description)
+        doc_entries.append((root+"/index.md",slug.replace("-"," ").title(),doc_description))
+    doctrines_description = scope_description("doctrines/index.md", concepts)
+    index("doctrines/index.md","Doctrines",doc_entries,doctrines_description)
 
     # The canonical tag membership remains unchanged. Only derived navigation
     # paths are grouped, with a flat layout for inventories that already fit.
     themes = collect_themes(inventory)
-    theme_paths, folders_by_theme = layout(themes, theme_groups)
+    if navigation is None:
+        theme_paths, folders_by_theme = layout(themes, theme_groups)
+        folders_by_theme = [{**folder, "parent": "themes",
+                             "description": coverage([themes[key]["title"] for key in folder["theme_ids"]])}
+                            for folder in folders_by_theme]
+    else:
+        theme_paths, folders_by_theme = navigation_layout(themes, navigation)
     theme_entries = {}
     for key, group in sorted(themes.items()):
         page = theme_paths[key]
         entries = [(item["path"], item["title"], item["summary"])
                    for item in sorted(group["members"], key=lambda x: x["title"].casefold())]
-        index(page, group["title"], entries)
-        theme_entries[key] = (page, group["title"], f"{len(entries)} concepts")
+        description = descriptions.get("theme:" + key)
+        if description is None:
+            description = entries[0][2] if len(entries) == 1 else coverage([title for _, title, _ in entries])
+        index(page, group["title"], entries, description)
+        theme_entries[key] = (page, group["title"], description)
     if folders_by_theme:
-        overview = []
+        children_by_parent = {}
+        for folder in folders_by_theme:
+            children_by_parent.setdefault(folder["parent"], []).append(folder)
+        def folder_entry(folder):
+            return (folder["path"] + "/index.md", folder["title"], folder["description"])
         for folder in folders_by_theme:
             path = folder["path"] + "/index.md"
             entries = [theme_entries[ident] for ident in folder["theme_ids"]]
-            index(path, folder["title"], entries)
-            overview.append((path, folder["title"], f"{len(entries)} themes"))
+            entries.extend(folder_entry(child) for child in children_by_parent.get(folder["path"], []))
+            index(path, folder["title"], entries, folder["description"])
+        overview = [folder_entry(folder) for folder in children_by_parent["themes"]]
     else:
         overview = list(theme_entries.values())
-    index("themes/index.md", "Themes", overview)
+    themes_description = coverage([title for _, title, _ in overview])
+    index("themes/index.md", "Themes", overview, themes_description)
     index("index.md", "OKF – Knowledge overview", [
-        ("doctrines/index.md", "Doctrines", f"{len(documents)} documents"),
-        ("themes/index.md", "Themes", f"{len(themes)} themes"),
-    ])
+        ("doctrines/index.md", "Doctrines", doctrines_description),
+        ("themes/index.md", "Themes", themes_description),
+    ], "Browse source-grounded doctrine concepts by original document or cross-cutting subject area.")
 
     # Source snapshots never enter the published tree. Only final reviewed
     # B concepts, generated indexes, and the semantic inventory are allowed.
@@ -192,6 +224,8 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
         "document_count":len(documents),"theme_count":len(themes),
         "index_count":len(links),"reachable_concepts":len(expected_concepts),
         "theme_folder_count":len(folders_by_theme),
+        "theme_depth":max((folder["path"].count("/") for folder in folders_by_theme), default=0),
+        "theme_root_entries":len(overview),
         "max_index_entries":max(map(len, links.values()), default=0),
         "inventory_path":"inventory.json",
     }
@@ -221,6 +255,8 @@ def validate_link_proposal(decision: object, item: dict) -> list[str]:
 def publish(
     workspace: Path, *, phase_b: str, state_root: str,
     destination: str, tasks: dict, theme_tasks: dict | None = None,
+    navigation_tasks: dict | None = None, parent_tasks: dict | None = None,
+    root_tasks: dict | None = None,
 ) -> dict:
     """Publish only from certified B; do not modify any B concept file."""
     from phase_b_contract import checked_b
@@ -247,7 +283,11 @@ def publish(
     semantic={c["id"]:{"id":c["id"],"summary":c["summary"],
                         "tags":c["tags"]} for c in catalog["concepts"]}
     theme_groups = read_hierarchy(workspace, catalog["concepts"], theme_tasks, state_root)
-    artifacts,report=render(catalog,tasks["concepts"],semantic,theme_groups)
+    navigation = None
+    if navigation_tasks is not None:
+        navigation = read_navigation(workspace, state_root, catalog["concepts"], theme_groups,
+                                     navigation_tasks, parent_tasks, root_tasks)
+    artifacts,report=render(catalog,tasks["concepts"],semantic,theme_groups,navigation)
     # Rewrite and validate pre-existing concept links too: a merge can retire
     # a path that older concepts already referenced. Every old path gets a
     # deterministic redirect to its surviving primary concept.
@@ -256,11 +296,15 @@ def publish(
     link_map={p:p for p in live_paths | set(artifacts)}
     link_map.update(catalog.get("retired_paths",{}))
     # Legacy generated theme links can still occur in reviewed concepts.
-    theme_paths, _ = layout(collect_themes(catalog["concepts"]), theme_groups)
+    themes = collect_themes(catalog["concepts"])
+    old_paths, _ = layout(themes, theme_groups)
+    theme_paths, _ = (navigation_layout(themes, navigation) if navigation is not None
+                      else (old_paths, []))
     link_map["themen/index.md"] = "themes/index.md"
     for key, path in theme_paths.items():
         link_map[f"themen/{key}.md"] = path
         link_map[f"themes/{key}.md"] = path
+        link_map[old_paths[key]] = path
     link_count=0
     for item in tasks["concepts"]:
         src=members[item["id"]]
@@ -335,8 +379,12 @@ def main(argv: list[str]|None=None)->int:
     theme_tasks = envelope.get("inputs", {}).get("theme_tasks")
     if not isinstance(theme_tasks, dict):
         raise ValueError("C publisher requires verified json_inputs.theme_tasks.")
+    inputs = envelope["inputs"]
+    if any(not isinstance(inputs.get(key), dict) for key in ("navigation", "parents", "top")):
+        raise ValueError("C publisher requires verified navigation, parent and root tasks.")
     result=publish(args.workspace,phase_b=args.phase_b,state_root=args.state_root,
-                   destination=args.destination,tasks=data,theme_tasks=theme_tasks)
+                   destination=args.destination,tasks=data,theme_tasks=theme_tasks,
+                   navigation_tasks=inputs["navigation"],parent_tasks=inputs["parents"],root_tasks=inputs["top"])
     print(json.dumps(result,ensure_ascii=True))
     return 0
 
