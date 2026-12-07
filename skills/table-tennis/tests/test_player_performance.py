@@ -28,7 +28,8 @@ class PlayerAnalysisTest(unittest.TestCase):
                 encoding="utf-8-sig",
             )
             ratings = Path(temp) / "ratings.csv"
-            ratings.write_text("player_id,ttr,date\nplayer-001,1203,2026-10-04\n", encoding="utf-8")
+            ratings.write_text("player_id,ttr,date,player_name,club\n"
+                               "player-001,1203,2026-10-04,Example Player,Example Club\n", encoding="utf-8")
             client = MyTTClient(opener=NoNetwork())
             out = dispatch(parser().parse_args([
                 "player-analysis", "--matches-file", str(path),
@@ -36,6 +37,8 @@ class PlayerAnalysisTest(unittest.TestCase):
                 "--windows", "2", "10", "--k", "16", "--rating-kind", "ttr",
             ]), client)
             self.assertEqual(out["reference_ttr"], 1203)
+            self.assertEqual(out["player_name"], "Example Player")
+            self.assertEqual(out["club"], "Example Club")
             self.assertEqual(out["start_date"], "2026-10-01")
             self.assertEqual(out["all_singles"]["fit"]["wins"], 2)
             self.assertEqual(out["league_singles"]["fit"]["matches"], 1)

@@ -29,7 +29,8 @@ Datum,Mannschaft,Spieler,TTR_Gegner,Ergebnis,TTR_INITIAL
 ```
 
 Current ratings are separate: UTF-8 CSV with unique exact player_id, ttr,
-date (ISO). Each history filename in the team flow is player_id.csv;
+date (ISO). Optional player_name and club are display metadata passed through
+individual and team results, not keys or model parameters. Each history filename in the team flow is player_id.csv;
 player_id uses ASCII letters, digits, underscores or hyphens, 1..64 characters.
 
 ```csv
@@ -192,3 +193,25 @@ strength, fixed opponent ratings, independence; possible correlated histories
 and repeated head-to-head observations). Official lineup eligibility and
 registered order remain separate from statistical performance; do not
 recommend reordering contrary to the applicable registration.
+
+
+## Deterministic Markdown report
+
+```bash
+python scripts/tt.py --output /output/tables.md performance-report --comparison-file /work/input/comparison.json
+python scripts/tt.py --output /output/report.md assemble-report --tables-file /work/input/tables.md --interpretation-file /work/input/interpretation.md
+```
+
+The first command accepts the complete team-compare JSON result (or its data
+object) and emits UTF-8 Markdown rather than the usual JSON envelope. It renders
+names with ID fallback and collision disambiguation, exact analyzed dates (all
+singles), rating snapshot dates, record and win rate, performance and intervals,
+effective equal-strength matches, separate historical/current expectation
+diagnostics, all requested first/latest window endpoints including unavailable
+windows, and all pairwise estimates and raw/Holm-adjusted p-values. Values are
+rounded for display only; significance uses the original unrounded statistics.
+Unbounded and unidentified estimates are distinct from missing data. No ranking
+by point estimates establishes a statistically proven order. The second command
+appends a nonempty narrative to the tables without regenerating the numerical
+content. Both are offline, require only Python's standard library, and write
+Markdown when --output is supplied. No trend test is performed.

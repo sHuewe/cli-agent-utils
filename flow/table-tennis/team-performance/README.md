@@ -91,8 +91,11 @@ The converter uses the numeric suffix of each player's
 `click-tt-player-popup.trigger.<id>` attribute as player_id, independent of
 rank or profile URL type. The full-page match-history converter automatically uses this same numeric
 ID as its filename, e.g. `101.csv`.
-The additional player_name and club columns aid local identification and
-are ignored by the Flow's ratings reader. Keep the generated CSV private
+The optional player_name and club columns are propagated through the individual
+and team analysis and shown in the report. IDs remain the sole join keys.
+If names are absent, reports fall back to IDs. Names and clubs of selected
+players are included in the final model context; use IDs-only input if this
+is not desired. Keep the generated CSV private
 and place it at the configured ratings/current.csv path. No network
 requests are made. Missing/invalid TTRs or IDs and duplicate IDs are
 rejected rather than silently omitted.
@@ -118,15 +121,19 @@ Old content-addressed checkpoints are retained; remove obsolete results
 manually when no longer needed. Team comparison and report always refresh.
 
 Outputs: results/inventory.json (metadata only), results/players/*.json,
-results/comparison.json and results/report.md. The deterministic pairwise
+results/comparison.json, results/tables.md (deterministic),
+results/interpretation.md (LLM narrative) and results/report.md (assembled). The deterministic pairwise
 comparison uses exact conditional logistic win-count tests and Holm
 correction; pointwise intervals are not simultaneous. The data may not
 support a statistically identifiable ordering. Official team registration
 rules are separate. A missing or invalid data file stops the relevant step.
 The sandbox operates offline by default even if the installed skill has
-a network grant. The report activates the table-tennis skill and explicitly
+a network grant. The interpretation step activates the table-tennis skill and explicitly
 preloads references/performance.md using steps.skill_resources. The empty
 tool allowlist disables all tools, while the skill and the selected reference
 provide the interpretation methodology. The prompt specifies only the
 requested report, not a duplicate statistical method. Requires Core support
-for explicit skill-resource preloading.
+for explicit skill-resource preloading and text output from native skill
+scripts (cli-agent PR #336). The deterministic report command creates all
+numeric Markdown tables, and the final sandbox step appends the interpretation
+without rewriting them. No statistical trend test is added.
