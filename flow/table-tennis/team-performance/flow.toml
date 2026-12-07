@@ -54,6 +54,9 @@ workspace_access = "none"
 output = "results/report.md"
 overwrite_output = true
 
+[steps.skill_resources]
+table-tennis = ["references/performance.md"]
+
 [steps.tool_policy]
 allowed_tools = []
 

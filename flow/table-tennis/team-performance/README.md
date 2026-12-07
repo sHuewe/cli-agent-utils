@@ -79,4 +79,9 @@ correction; pointwise intervals are not simultaneous. The data may not
 support a statistically identifiable ordering. Official team registration
 rules are separate. A missing or invalid data file stops the relevant step.
 The sandbox operates offline by default even if the installed skill has
-a network grant; the report should not make tool calls or external queries.
+a network grant. The report activates the table-tennis skill and explicitly
+preloads references/performance.md using steps.skill_resources. The empty
+tool allowlist disables all tools, while the skill and the selected reference
+provide the interpretation methodology. The prompt specifies only the
+requested report, not a duplicate statistical method. Requires Core support
+for explicit skill-resource preloading.

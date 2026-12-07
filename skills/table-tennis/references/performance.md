@@ -159,3 +159,36 @@ tests. Overlapping rolling windows are dependent; their intervals and tests
 are pointwise, not simultaneous or adjusted for multiple comparisons.
 Performance estimates are not official TTR, evidence of causation, or
 guaranteed future ratings.
+
+
+## Interpreting individual and team results
+
+Use the verified deterministic result as the evidence base; do not infer missing
+statistics from player IDs or invent identities or club affiliations. Report
+sample size, performance TTR and interval, reference TTR/date, and difference
+to that reference. Keep historical calibration (actual versus expected wins
+at each pre-event rating) distinct from comparison with the current TTR
+(fixed baseline and fitted constant strength). Use the actual p-values and
+confidence levels; a failure to reject is not proof of equivalence or of
+correct calibration.
+
+Interpret Fisher information and equivalent_equal_strength_matches at the
+finite fitted strength: a match against a comparable opponent supplies more
+information than a nearly predetermined match. The effective count is not
+an additional sample or an independent observation. A missing fitted strength
+or information value is not zero. Explain first/latest rolling windows with
+their interval and coverage; do not infer significant improvement or decline
+from point estimates or overlapping windows alone. If a window is unavailable,
+state that there are insufficient matches.
+
+For team-compare, use the direct conditional difference A minus B, its
+pointwise interval, and the Holm-adjusted p-value/significance across the
+reported family of pairs. Do not rank players by individual interval overlap
+or infer that inconclusive differences are zero. Distinguish the sign of the
+estimated difference from statistically supported ordering. Use estimate_status
+to explain unbounded or unidentified differences; never fabricate finite
+values. State the subset and rating kind and the assumptions (constant latent
+strength, fixed opponent ratings, independence; possible correlated histories
+and repeated head-to-head observations). Official lineup eligibility and
+registered order remain separate from statistical performance; do not
+recommend reordering contrary to the applicable registration.
