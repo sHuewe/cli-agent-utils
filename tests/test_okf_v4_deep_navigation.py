@@ -324,3 +324,19 @@ def test_compact_paths_disambiguate_long_common_prefix_and_keep_short_names():
     assert paths["operations"] == "themes/operations.md"
     assert len(set(paths.values())) == 3
     assert all(len(Path(path).stem) <= MAX_THEME_STEM for path in paths.values())
+
+
+def test_compact_reserved_style_slug_and_duplicate_leaf_ids():
+    from navigation_tree import _compact_component
+    from migrate_v3 import theme_slug
+    key = theme_slug("管理")
+    name = _compact_component(key, key, 16, set())
+    assert len(name) <= 16
+    assert theme_slug(name) == name
+    catalog = corpus(5)
+    themes = collect_themes(catalog["concepts"])
+    ids = sorted(themes)
+    node = {"id": "leaf", "title": "Operations", "description": DESCRIPTION,
+            "theme_ids": ids + [ids[0]]}
+    with pytest.raises(ValueError, match="duplicate theme"):
+        navigation_layout(themes, {"nodes": [node], "descriptions": {}})

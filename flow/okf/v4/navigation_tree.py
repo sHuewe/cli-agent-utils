@@ -399,7 +399,7 @@ def _compact_component(slug, identity, limit, allocated):
     for attempt in range(1024):
         digest = _hash(["theme-path", identity, attempt])
         if limit > 9:
-            prefix = slug[:limit - 9].rstrip("-")
+            prefix = re.sub(r"-+", "-", slug)[:limit - 9].rstrip("-")
             candidate = prefix + "-" + digest[:8] if prefix else digest[:limit]
         else:
             candidate = digest[:limit]
@@ -425,7 +425,7 @@ def _navigation_depth(nodes):
     return depth
 
 
-def _theme_files(themes, ids, folder):
+def _theme_files(ids, folder):
     allocated = set()
     return {key: f"{folder}/{_compact_component(key, key, MAX_THEME_STEM, allocated)}.md"
             for key in sorted(ids)}
@@ -437,7 +437,7 @@ def navigation_layout(themes, navigation):
     if not nodes:
         if len(themes) > LEAF_MAX:
             raise ValueError("Large inventory needs a semantic navigation tree.")
-        return _theme_files(themes, themes, "themes"), []
+        return _theme_files(themes, "themes"), []
     if len(nodes) > BRANCH_MAX:
         raise ValueError("Too many root branches.")
     # Allocate a budget across the deepest complete path, rather than only
@@ -468,10 +468,9 @@ def navigation_layout(themes, navigation):
                 if not LEAF_MIN <= len(ids) <= LEAF_MAX:
                     raise ValueError("Leaf folder size outside 5..24 themes.")
                 folder["theme_ids"] = ids
-                for key in ids:
-                    if key not in themes or key in paths:
-                        raise ValueError("Unknown or duplicate theme in navigation.")
-                paths.update(_theme_files(themes, ids, path))
+                if len(set(ids)) != len(ids) or any(key not in themes or key in paths for key in ids):
+                    raise ValueError("Unknown or duplicate theme in navigation.")
+                paths.update(_theme_files(ids, path))
             else:
                 if not 2 <= len(node["children"]) <= BRANCH_MAX:
                     raise ValueError("Parent folder size outside 2..12 branches.")
