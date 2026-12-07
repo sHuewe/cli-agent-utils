@@ -52,6 +52,29 @@ player_id,ttr,date
 player-001,1203,2026-10-02
 ```
 
+### Convert a saved player ranking HTML table
+
+The sibling script `../scripts/ttr_html_to_csv.py` extracts ratings from
+the saved andro ranking table (or a full HTML page containing exactly one
+matching table). Like the match-history converter it requires pandas and
+beautifulsoup4.
+
+```sh
+python -m pip install pandas beautifulsoup4
+python ../scripts/ttr_html_to_csv.py ranking.html current.csv --date 2026-10-02
+```
+
+Pass the actual rating snapshot date; the HTML does not encode it.
+The converter uses the numeric suffix of each player's
+`click-tt-player-popup.trigger.<id>` attribute as player_id, independent of
+rank or profile URL type. Name each private match-history file with that
+exact ID, e.g. `101.csv`, not the displayed player name or rank.
+The additional player_name and club columns aid local identification and
+are ignored by the Flow's ratings reader. Keep the generated CSV private
+and place it at the configured ratings/current.csv path. No network
+requests are made. Missing/invalid TTRs or IDs and duplicate IDs are
+rejected rather than silently omitted.
+
 The current rating is an explicit reference, not inferred from the last
 pre-event value. Optional fixed-K chain checks can be enabled by adding
 "--k", "16" to player-analysis args only when that assumption is appropriate.
