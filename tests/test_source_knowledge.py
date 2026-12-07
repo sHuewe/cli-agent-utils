@@ -701,3 +701,118 @@ def test_transport_compatibility_only_reverses_known_prompt_changes(tmp_path,mon
     expected=p.prompt_contract_bytes(ROOT/rel)
     monkeypatch.setattr(p,"ROOT",tmp_path)
     assert p.prompt_contract_bytes(path)==expected+b"\nNew semantic requirement.\n"
+
+
+def test_structured_republication_preserves_single_layout_plan_and_reviews(tmp_path):
+    from documentation_structure import prepare
+    k,t=audience_ready(tmp_path)
+    planned=p.plan(tmp_path,"docs",k,t)
+    assert planned["layout"]=="single"
+    write(tmp_path,f"{p.STATE}/docs/plan.json",planned)
+    for task in planned["tasks"]:
+        write(tmp_path,f"{p.STATE}/docs/drafts/{task['key']}.json",{
+            "body":"A documented lifecycle function.\n\n### Details\n\nFurther details.\n\n~~~python\n### literal\n~~~",
+            "covered_item_ids":task["item_ids"],
+        })
+    review=p.section_review_tasks(tmp_path,"docs",planned)
+    for task in review["tasks"]:
+        draft=p.load(tmp_path,task["draft"])
+        write(tmp_path,f"{p.STATE}/docs/reviews/{task['key']}.json",{"status":"ok",**draft})
+    assert p.run(tmp_path,"publish","docs")["status"]=="ok"
+    target=tmp_path/"source-knowledge/docs"
+    assert (target/"documentation.md").is_file()
+    old_state={f.relative_to(tmp_path).as_posix():f.read_bytes()
+               for f in (tmp_path/p.STATE/"docs").rglob("*.json")}
+    tasks=prepare(tmp_path,k,t,planned)
+    for task in tasks["chapters"]:
+        write(tmp_path,f"{p.STATE}/docs/chapters/{task['key']}.json",{"chapters":[{
+            "title":"Lifecycle", "description":"Covers lifecycle responsibilities and behavior.",
+            "topic_ids":task["topic_ids"],
+        }]})
+    abstract=tasks["abstracts"][0]
+    write(tmp_path,f"{p.STATE}/docs/abstracts/{abstract['key']}.json",{
+        "project":"The software provides functions for controlling the documented lifecycle.",
+        "views":[{"view":view,"abstract":"Describes the evidenced lifecycle functions and their responsibilities."}
+                 for view in abstract["views"]],
+    })
+    for action in ("docs-chapters","docs-abstract"):
+        result=p.run(tmp_path,action,"docs")
+        inlined=p.inline_model_context(tmp_path,action,result)
+        assert all(task["context"]["payload"]["language"]=="en" for task in inlined["tasks"])
+    assert p.run(tmp_path,"publish-structured-docs","docs")["status"]=="ok"
+    assert not (target/"documentation.md").exists()
+    assert p.run(tmp_path,"publish-structured-docs","docs")["status"]=="unchanged"
+    assert p.section_review_tasks(tmp_path,"docs",planned)==review
+    for path,raw in old_state.items():
+        assert (tmp_path/path).read_bytes()==raw
+    index=(target/"index.md").read_text(encoding="utf-8")
+    assert "## Project overview" in index
+    assert "software provides functions" in index
+    f,d=planned["tasks"]
+    for task,other in ((f,d),(d,f)):
+        doc=(target/f"{task['view']}-documentation.md").read_text(encoding="utf-8")
+        assert "## Abstract" in doc
+        assert "## Contents" in doc
+        assert "## Capabilities and behavior" in doc
+        assert f'### {task["title"]}' in doc
+        assert "#### Details" in doc
+        assert "~~~python\n### literal\n~~~" in doc
+        assert f'<a id="{task["id"]}"></a>' in doc
+        assert f'({other["view"]}-documentation.md#{other["id"]})' in doc
+        assert f'](#{task["id"]})' not in doc.split("## Capabilities and behavior")[0]
+    write(tmp_path,"source-knowledge/docs/manual.md","manual")
+    with pytest.raises(ValueError,match="manually changed"):
+        p.run(tmp_path,"publish-structured-docs","docs")
+
+
+def test_bounded_chapter_partition_and_section_order(tmp_path):
+    from documentation_structure import prepare, validate_chapters, read_structure, render
+    items=[{"id":f"i-{i}","statement":f"Verified feature number {i} is available."}
+           for i in range(53)]
+    topics={"topics":[{"id":f"t-{i}","title":f"Feature {i:03}",
+                       "view":"functional","category":"behavior","item_ids":[f"i-{i}"],
+                       "related":[]} for i in range(53)]}
+    planned={"language":"en","tasks":[{"id":f"s-{i}","topic":f"t-{i}",
+                                      "title":f"Feature {i:03}","view":"functional",
+                                      "category":"behavior","path":"documentation.md"} for i in range(53)]}
+    knowledge={"items":items}
+    tasks=prepare(tmp_path,knowledge,topics,planned)
+    assert sum(len(t["topic_ids"]) for t in tasks["chapters"])==53
+    assert all(len(t["topic_ids"])<=24 for t in tasks["chapters"])
+    order=[]
+    for task in tasks["chapters"]:
+        ids=list(reversed(task["topic_ids"]))
+        n=task["min_groups"]
+        size,extra=divmod(len(ids),n)
+        offset=0
+        chapters=[]
+        for i in range(n):
+            chunk=ids[offset:offset+size+(i<extra)]
+            offset+=len(chunk)
+            chapters.append({"title":f"Feature group {i+1}","description":"Describes related verified feature behavior.",
+                             "topic_ids":chunk})
+            order.extend(chunk)
+        decision={"chapters":chapters}
+        validate_chapters(decision,task)
+        write(tmp_path,f"{p.STATE}/docs/chapters/{task['key']}.json",decision)
+        broken={"chapters":[{**g,"topic_ids":list(g["topic_ids"])} for g in chapters]}
+        broken["chapters"][0]["topic_ids"][0]="unknown"
+        with pytest.raises(ValueError,match="partition mismatch"):
+            validate_chapters(broken,task)
+    abstract=tasks["abstracts"][0]
+    write(tmp_path,f"{p.STATE}/docs/abstracts/{abstract['key']}.json",{
+        "project":"The verified software provides multiple documented functional features.",
+        "views":[{"view":"functional","abstract":"Describes the behavior of the verified functional features."}],
+    })
+    structure=read_structure(tmp_path,knowledge,topics,planned)
+    sections=[(task,"Reviewed body.\n\n### Details","- source.py:1–2") for task in planned["tasks"]]
+    docs=render(sections,structure,lambda task: [])
+    assert "technical-documentation.md" not in docs
+    doc=docs["functional-documentation.md"].decode()
+    assert "### Feature group" in doc
+    assert "##### Details" in doc
+    positions=[doc.index(f'<a id="s-{ident[2:]}"></a>') for ident in order]
+    assert positions==sorted(positions)
+    assert doc.count('<a id="s-')==53
+    assert doc.count("Reviewed body.")==53
+    assert "](#s-" not in doc
