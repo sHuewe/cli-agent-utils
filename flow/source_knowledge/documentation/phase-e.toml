@@ -72,11 +72,7 @@ allowed_tools = []
 [steps.vars]
 task = "${item}"
 
+# Standalone continuation for reusing all previously reviewed sections.
 [[steps]]
 id = "publish"
-output = "source-knowledge/state/docs/publish-result.json"
-overwrite_output = true
-[steps.python_script]
-path = "flow/source_knowledge/pipeline.py"
-args = ["publish", "--mode", "docs"]
-timeout_seconds = 600
+flow = "flow/source_knowledge/documentation/republish.toml"

@@ -31,7 +31,7 @@ def reject(root, folder, mode, task, output, message):
 @pytest.mark.parametrize("folder,names", [
     (OKF, ["phase-b.toml", "phase-c.toml"]),
     (SOURCE, ["phase-a.toml", "phase-b.toml", "phase-c.toml",
-              "documentation/phase-d.toml", "documentation/phase-e.toml",
+              "documentation/phase-d.toml", "documentation/phase-e.toml", "documentation/republish.toml",
               "okf/phase-d.toml", "okf/phase-e.toml"]),
 ])
 def test_every_json_model_step_has_validator(folder, names):
@@ -177,3 +177,20 @@ def test_navigation_validator_subprocesses(tmp_path):
     assert verdict(tmp_path, OKF, "navigation-tree", task, output) == {"valid": True}
     output["groups"][0]["children"][0] = "g1"
     reject(tmp_path, OKF, "navigation-tree", task, output, "cyclic")
+
+
+def test_documentation_structure_validator_subprocesses(tmp_path):
+    task={"topic_ids":["t1","t2","t3"],"min_groups":1,"max_groups":1,
+          "min_topics":3,"max_topics":16}
+    output={"chapters":[{"title":"Lifecycle","description":"Covers verified lifecycle functions.",
+                         "topic_ids":["t2","t1","t3"]}]}
+    assert verdict(tmp_path,SOURCE,"docs-chapters",task,output)=={"valid":True}
+    output["chapters"][0]["topic_ids"][0]="t1"
+    reject(tmp_path,SOURCE,"docs-chapters",task,output,"partition mismatch")
+    task={"views":["functional","technical"]}
+    output={"project":"The verified software provides documented lifecycle functions.",
+            "views":[{"view":view,"abstract":"Describes the verified lifecycle functions and responsibilities."}
+                     for view in task["views"]]}
+    assert verdict(tmp_path,SOURCE,"docs-abstract",task,output)=={"valid":True}
+    output["views"].pop()
+    reject(tmp_path,SOURCE,"docs-abstract",task,output,"partition mismatch")

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "project",
+    "views"
+  ],
+  "properties": {
+    "project": {
+      "type": "string",
+      "minLength": 40,
+      "maxLength": 1000
+    },
+    "views": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "view",
+          "abstract"
+        ],
+        "properties": {
+          "view": {
+            "enum": [
+              "functional",
+              "technical"
+            ]
+          },
+          "abstract": {
+            "type": "string",
+            "minLength": 40,
+            "maxLength": 1000
+          }
+        }
+      },
+      "minItems": 1,
+      "maxItems": 2
+    }
+  }
+}

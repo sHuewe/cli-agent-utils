@@ -898,7 +898,7 @@ def demote_headings(body):
     return "\n".join(lines)
 
 
-def publish(workspace,mode,knowledge,topics,planned):
+def publish(workspace,mode,knowledge,topics,planned,*,structure=None):
     by_id={i["id"]:i for i in knowledge["items"]}
     reviewed=section_review_tasks(workspace,mode,planned)
     sections=[]
@@ -906,6 +906,11 @@ def publish(workspace,mode,knowledge,topics,planned):
         result=load(workspace,f"{STATE}/{mode}/reviews/{task['key']}.json")
         body=validate_section(result,task,review=True)
         refs=source_refs([by_id[i] for i in task["item_ids"]])
+        # Layout-only override: do not modify the canonical task or review key.
+        if structure is not None:
+            if mode != "docs":
+                raise ValueError("Structured publication is only supported for docs.")
+            task = {**task, "path": task["view"] + "-documentation.md"}
         sections.append((task,body,refs))
     files={}
     by_topic=defaultdict(list)
@@ -958,6 +963,9 @@ def publish(workspace,mode,knowledge,topics,planned):
                      for child in child_folders]
             entries.extend(f"- [{label(t['title'])}]({posixpath.basename(t['path'])})" for t in categories[folder])
             files[(folder+"/" if folder else "")+"index.md"]=("# "+title+"\n\n"+"\n".join(entries)+"\n").encode("utf-8")
+    elif structure is not None:
+        from documentation_structure import render
+        files = render(sections, structure, links_for)
     else:
         documents=defaultdict(list)
         for task,body,refs in sections:
@@ -1030,6 +1038,8 @@ INLINE_CONTEXT_FIELDS = {
     "topic-tasks": ("payload",),
     "write-tasks": ("payload",),
     "section-review": ("payload", "draft"),
+    "docs-chapters": ("payload",),
+    "docs-abstract": ("payload",),
 }
 
 
@@ -1093,12 +1103,21 @@ def run(workspace, action, mode=None, *, cfg=None, review_round=None):
         return section_review_tasks(workspace,mode,planned)
     if action=="publish":
         return publish(workspace,mode,knowledge,topics,planned)
+    if action in ("docs-chapters", "docs-abstract", "publish-structured-docs"):
+        if mode != "docs":
+            raise ValueError("Documentation structure requires docs mode.")
+        from documentation_structure import prepare, read_structure
+        if action == "publish-structured-docs":
+            structure = read_structure(workspace, knowledge, topics, planned)
+            return publish(workspace,mode,knowledge,topics,planned,structure=structure)
+        tasks = prepare(workspace, knowledge, topics, planned)
+        return {"tasks": tasks["chapters" if action == "docs-chapters" else "abstracts"]}
     raise ValueError("Unknown action.")
 
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","review-retry","collect","topic-tasks","registry","plan","write-tasks","section-review","publish"))
+    parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","review-retry","collect","topic-tasks","registry","plan","write-tasks","section-review","publish","docs-chapters","docs-abstract","publish-structured-docs"))
     parser.add_argument("--mode",choices=("okf","docs"))
     parser.add_argument("--review-round",type=int,choices=(1,2))
     parser.add_argument("--inline-context", action="store_true")
@@ -1119,7 +1138,7 @@ def main():
                  if getattr(args, field) is not None}
     if overrides and args.action != "inventory":
         parser.error("Configuration is only supported for inventory (Phase A).")
-    if args.action in ("plan","write-tasks","section-review","publish") and not args.mode:
+    if args.action in ("plan","write-tasks","section-review","publish","docs-chapters","docs-abstract","publish-structured-docs") and not args.mode:
         parser.error("--mode is required")
     if (args.action == "review-retry") != (args.review_round is not None):
         parser.error("--review-round is required only for review-retry")
