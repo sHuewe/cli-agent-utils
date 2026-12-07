@@ -47,11 +47,25 @@ name = "analyses.json"
 text = "${steps.player_analysis.output}"
 
 [[steps]]
-id = "report"
+id = "performance_report"
+output = "results/tables.md"
+response_format = "text"
+overwrite_output = true
+[steps.skill_script]
+skill = "table-tennis"
+script = "scripts/tt.py"
+args = ["--output", "/output/tables.md", "performance-report", "--comparison-file", "/work/input/comparison.json"]
+result_file = "tables.md"
+[[steps.skill_script.inputs]]
+name = "comparison.json"
+text = "${steps.team_comparison.output}"
+
+[[steps]]
+id = "interpretation"
 prompt_file = "report.md"
 skills = ["table-tennis"]
 workspace_access = "none"
-output = "results/report.md"
+output = "results/interpretation.md"
 overwrite_output = true
 
 [steps.skill_resources]
@@ -61,4 +75,22 @@ table-tennis = ["references/performance.md"]
 allowed_tools = []
 
 [steps.vars]
-comparison = "${steps.team_comparison.output}"
+tables = "${steps.performance_report.output}"
+
+
+[[steps]]
+id = "report"
+output = "results/report.md"
+response_format = "text"
+overwrite_output = true
+[steps.skill_script]
+skill = "table-tennis"
+script = "scripts/tt.py"
+args = ["--output", "/output/report.md", "assemble-report", "--tables-file", "/work/input/tables.md", "--interpretation-file", "/work/input/interpretation.md"]
+result_file = "report.md"
+[[steps.skill_script.inputs]]
+name = "tables.md"
+text = "${steps.performance_report.output}"
+[[steps.skill_script.inputs]]
+name = "interpretation.md"
+text = "${steps.interpretation.output}"

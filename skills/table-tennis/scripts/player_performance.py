@@ -100,6 +100,10 @@ def current_rating(path, identity):
                 raise ValueError("Duplicate player_id in current ratings")
             seen.add(key.casefold())
             records[key] = {"ttr": _integer(row["ttr"]), "date": _date(row["date"])}
+            for field in ("player_name", "club"):
+                value = row.get(field, "").strip()
+                if value:
+                    records[key][field] = value
         except (ValueError, TypeError) as exc:
             raise ValueError(f"Ratings CSV line {line}: {exc}") from exc
     if identity not in records:
@@ -165,7 +169,7 @@ def _chain(rows, reference, k, reference_date):
 
 
 def player_analysis(rows, identity=None, reference=None, reference_date=None, windows=(10, 20),
-                    stride=5, k=None, league_flags=None):
+                    stride=5, k=None, league_flags=None, player_name=None, club=None):
     rows = validate_matches(rows)
     if not all("date" in row and "player_rating" in row for row in rows):
         raise ValueError("player-analysis requires date and player_rating for every singles")
@@ -203,7 +207,8 @@ def player_analysis(rows, identity=None, reference=None, reference_date=None, wi
         subset = [row for row, flag in zip(rows, league_flags) if flag]
         if subset:
             league = _fit(subset, reference)
-    return {"player_id": identity, "reference_ttr": reference, "reference_date": reference_date,
+    return {"player_id": identity, "player_name": player_name, "club": club,
+            "reference_ttr": reference, "reference_date": reference_date,
             "start_date": rows[0]["date"], "end_date": rows[-1]["date"],
             "all_singles": _fit(rows, reference), "league_singles": league,
             "history": history, "ttr_chain": _chain(rows, reference, k, reference_date),
@@ -322,7 +327,11 @@ def team_compare(analyses, confidence=.95, subset="all"):
         players.append((identity, wins, len(opponents), _log_weights(opponents)))
         # Retain useful compact individual evidence for the report. Raw rolling
         # windows remain in the per-player results, not in the model prompt.
-        summary = {"player_id": identity, "reference_ttr": analysis.get("reference_ttr"),
+        summary = {"player_id": identity, "player_name": analysis.get("player_name"),
+                   "club": analysis.get("club"),
+                   "start_date": analysis.get("start_date") if subset == "all" else None,
+                   "end_date": analysis.get("end_date") if subset == "all" else None,
+                   "reference_ttr": analysis.get("reference_ttr"),
                    "reference_date": analysis.get("reference_date"),
                    "fit": performance_rating(opponents, wins, confidence, analysis.get("reference_ttr")),
                    "information": fit.get("information"),
@@ -333,20 +342,31 @@ def team_compare(analyses, confidence=.95, subset="all"):
                    "current_model_p_value": (fit.get("current_baseline") or {}).get("two_sided_p_value")}
         if subset == "all":
             summary["history_endpoints"] = [
-                {"window": h["window"], "first": h["windows"][0], "last": h["windows"][-1]}
-                for h in analysis.get("history", []) if h.get("status") == "calculated"]
+                {"window": h["window"], "status": h["status"],
+                 **({"first": h["windows"][0], "last": h["windows"][-1]}
+                    if h["status"] == "calculated" else {})}
+                for h in analysis.get("history", [])]
         summaries.append(summary)
     players.sort(key=lambda row: row[0])
     pairs = [_pair(a, b, confidence) for a,b in combinations(players, 2)]
+    by_id = {summary["player_id"]: summary for summary in summaries}
+    for pair in pairs:
+        for side in ("a", "b"):
+            pair[f"player_{side}_name"] = by_id[pair[f"player_{side}"]]["player_name"]
     ordered = sorted(pairs, key=lambda result: result["p_value"])
     previous = 0.
     for i, result in enumerate(ordered):
         previous = max(previous, min(1., (len(ordered)-i)*result["p_value"]))
         result["holm_adjusted_p_value"] = previous
         result["significant_after_holm"] = previous <= 1-confidence
+    def sort_key(summary):
+        fit = summary["fit"]
+        order = {"positive_infinity": 0, "finite": 1, "negative_infinity": 2}
+        return (order[fit["estimate_status"]], -(fit["performance_ttr"] or 0), summary["player_id"])
+
     return {"subset": subset, "players": [row[0] for row in players], "excluded": excluded,
             "rating_kind": next(iter(rating_kinds)) if len(rating_kinds) == 1 else "estimate",
-            "player_summaries": sorted(summaries, key=lambda row: row["player_id"]),
+            "player_summaries": sorted(summaries, key=sort_key),
             "confidence": confidence, "pairs": pairs,
             "method": "Exact conditional logistic win-count comparison: condition on combined wins, eliminating common strength. "
                       "Estimate and interval are for A minus B, with pointwise equal-tailed intervals; Holm adjusts pairwise p-values.",

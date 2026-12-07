@@ -15,6 +15,7 @@ from performance import (performance_rating, performance_analysis,
                          performance_history)
 from player_performance import (read_matches, read_match_csv, player_analysis, current_rating,
                                 team_compare, player_id)
+from performance_report import render_report, assemble_report, read_text
 
 def current_season():
     now = datetime.now(ZoneInfo("Europe/Berlin"))
@@ -155,6 +156,11 @@ def parser():
     q.add_argument("--analyses-file", type=Path, required=True)
     q.add_argument("--confidence", type=float, default=.95)
     q.add_argument("--subset", choices=["all", "league"], default="all")
+    q = sub.add_parser("performance-report", help="Render verified team comparison as Markdown")
+    q.add_argument("--comparison-file", type=Path, required=True)
+    q = sub.add_parser("assemble-report", help="Append interpretation to deterministic Markdown")
+    q.add_argument("--tables-file", type=Path, required=True)
+    q.add_argument("--interpretation-file", type=Path, required=True)
     return p
 
 
@@ -191,6 +197,10 @@ def _performance_command(a):
 
 def dispatch(a, c):
     cmd = a.command
+    if cmd == "performance-report":
+        return render_report(json.loads(read_text(a.comparison_file)))
+    if cmd == "assemble-report":
+        return assemble_report(read_text(a.tables_file), read_text(a.interpretation_file))
     if cmd.startswith("performance-"):
         return _performance_command(a)
     if cmd == "player-analysis":
@@ -199,13 +209,16 @@ def dispatch(a, c):
         else:
             rows, league = read_matches(a.matches_file), None
         reference, reference_date = a.reference_ttr, a.reference_date
+        record = {}
         if a.ratings_file is not None:
             if a.player_id is None or a.reference_date is not None:
                 raise ValueError("--ratings-file requires --player-id and supplies the reference date")
             record = current_rating(a.ratings_file, a.player_id)
             reference, reference_date = record["ttr"], record["date"]
         return {**player_analysis(rows, a.player_id, reference, reference_date,
-                                  a.windows, a.stride, a.k, league), "rating_kind": a.rating_kind}
+                                  a.windows, a.stride, a.k, league,
+                                  player_name=record.get("player_name"), club=record.get("club")),
+                "rating_kind": a.rating_kind}
     if cmd == "team-compare":
         with a.analyses_file.open("rb") as source:
             raw = source.read(8_000_001)
@@ -270,9 +283,12 @@ def main(argv=None):
     client = MyTTClient()
     try:
         result = dispatch(args, client)
-        payload = {"command": args.command, "data": result, "sources": client.sources,
-                   "request_count": client.requests}
-        encoded = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
+        if isinstance(result, str):
+            encoded = result.rstrip("\n")
+        else:
+            payload = {"command": args.command, "data": result, "sources": client.sources,
+                       "request_count": client.requests}
+            encoded = json.dumps(payload, ensure_ascii=False, indent=2, allow_nan=False)
         if args.output:
             args.output.write_text(encoded + "\n", encoding="utf-8")
             print(json.dumps({"output": str(args.output), "request_count": client.requests}))
