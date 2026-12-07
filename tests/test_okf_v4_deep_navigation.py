@@ -1,7 +1,7 @@
 """Regression coverage for actual hierarchical Phase C decisions and rendering."""
 from copy import deepcopy
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import posixpath
 import re
 import sys
@@ -12,6 +12,7 @@ V4 = Path(__file__).resolve().parents[1] / "flow/okf/v4"
 sys.path.insert(0, str(V4))
 from navigation_tree import (
     BRANCH_MAX, LEAF_MAX, LEAF_MIN, TREE_BATCH, TREE_EXAMPLES,
+    MAX_THEME_RELATIVE_PATH, MAX_FOLDER_COMPONENT, MAX_THEME_STEM,
     navigation_layout, prepare_navigation,
     prepare_trees, read_navigation, read_trees, refined_nodes,
     validate_descriptions, validate_refinement, validate_tree,
@@ -252,3 +253,74 @@ def test_parent_and_root_model_requests_are_bounded(tmp_path, count):
             put(tmp_path, folder, task, decision)
         nodes = read_trees(tmp_path, "state-c", folder, nodes, tasks)
     assert len(nodes) <= BRANCH_MAX
+
+
+def test_deep_long_paths_are_portable_without_changing_tree_or_titles():
+    catalog = corpus(45)
+    inventory = catalog["concepts"]
+    # Preserve distinct canonical keys with a long common prefix.
+    for i, concept in enumerate(inventory):
+        concept["tags"] = [f"Planning processes and combat operational time management {i:03}"]
+    themes = collect_themes(inventory)
+    ids = sorted(themes)
+    assert len(ids) == 45
+    def leaf(i):
+        return {"id": f"leaf-{i}", "title": f"Time management and time constraints branch {i}",
+                "description": DESCRIPTION, "theme_ids": ids[i*5:(i+1)*5]}
+    # Eight nested parents with two children each, ending in a leaf.
+    node = leaf(8)
+    for i in reversed(range(8)):
+        node = {"id": f"parent-{i}", "title": f"Planning modes and time management level {i}",
+                "description": DESCRIPTION, "children": [leaf(i), node]}
+    navigation = {"nodes": [node], "descriptions": {}}
+    paths, folders = navigation_layout(themes, navigation)
+    assert len(set(paths.values())) == len(themes)
+    assert set(paths) == set(themes)
+    assert max(f["path"].count("/") for f in folders) == 9
+    assert max(map(len, paths.values())) <= MAX_THEME_RELATIVE_PATH
+    assert all(len(part) <= MAX_FOLDER_COMPONENT
+               for f in folders for part in f["path"].split("/")[1:])
+    assert all(len(Path(path).stem) <= MAX_THEME_STEM for path in paths.values())
+    assert len({f["path"].casefold() for f in folders}) == len(folders)
+    reversed_tree = deepcopy(navigation)
+    def reverse(node):
+        if "children" in node:
+            node["children"].reverse()
+            for child in node["children"]:
+                reverse(child)
+        else:
+            node["theme_ids"].reverse()
+    reverse(reversed_tree["nodes"][0])
+    assert navigation_layout(themes, reversed_tree)[0] == paths
+
+    summaries = {c["id"]: {"summary": c["summary"], "tags": c["tags"]} for c in inventory}
+    artifacts, report = render(catalog, [], summaries, [], navigation)
+    assert report["theme_depth"] == 9
+    assert report["max_theme_path_length"] <= MAX_THEME_RELATIVE_PATH
+    stage = PureWindowsPath(r"C:\dev\git\taran-ai\doctrines\okf-v4\.phase-c-stage-ccg82xq8")
+    for path in artifacts:
+        if path.startswith("themes/"):
+            full = stage.joinpath(*path.split("/"))
+            assert len(str(full)) < 260
+            assert len(str(full.parent)) < 248
+    for folder in folders:
+        page = artifacts[folder["path"] + "/index.md"].decode()
+        assert "# " + folder["title"] in page
+    for key, path in paths.items():
+        page = artifacts[path].decode()
+        assert "# " + themes[key]["title"] in page
+        target = themes[key]["members"][0]["path"]
+        assert posixpath.relpath(target, posixpath.dirname(path)) in page
+
+
+def test_compact_paths_disambiguate_long_common_prefix_and_keep_short_names():
+    catalog = corpus(3)
+    for i, concept in enumerate(catalog["concepts"]):
+        concept["tags"] = ["Operations" if i == 0 else
+                           f"Planning processes with very long identical shared prefix {i}"]
+    themes = collect_themes(catalog["concepts"])
+    paths, folders = navigation_layout(themes, {"nodes": [], "descriptions": {}})
+    assert not folders
+    assert paths["operations"] == "themes/operations.md"
+    assert len(set(paths.values())) == 3
+    assert all(len(Path(path).stem) <= MAX_THEME_STEM for path in paths.values())

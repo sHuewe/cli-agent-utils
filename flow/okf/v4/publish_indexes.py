@@ -19,7 +19,7 @@ import tempfile
 
 from migrate_v3 import safe_path
 from theme_hierarchy import MAX_INDEX_ENTRIES, balanced_sizes, collect_themes, layout, read_hierarchy
-from navigation_tree import coverage, navigation_layout, read_navigation
+from navigation_tree import MAX_THEME_RELATIVE_PATH, coverage, navigation_layout, read_navigation
 
 
 def _relative(current: str, target: str) -> str:
@@ -191,6 +191,9 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
     all_paths=set(artifacts)|expected_concepts|{"inventory.json"}
     if len({path.casefold() for path in all_paths}) != len(all_paths):
         raise ValueError("Case-insensitive publication path collision.")
+    theme_path_length = max((len(path) for path in artifacts if path.startswith("themes/")), default=0)
+    if navigation is not None and theme_path_length > MAX_THEME_RELATIVE_PATH:
+        raise ValueError("Generated theme navigation exceeds portable relative path budget.")
     if any(len(targets) > MAX_INDEX_ENTRIES for targets in links.values()):
         raise ValueError("Generated index exceeds entry limit.")
     for page, targets in links.items():
@@ -226,6 +229,7 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
         "theme_folder_count":len(folders_by_theme),
         "theme_depth":max((folder["path"].count("/") for folder in folders_by_theme), default=0),
         "theme_root_entries":len(overview),
+        "max_theme_path_length":theme_path_length,
         "max_index_entries":max(map(len, links.values()), default=0),
         "inventory_path":"inventory.json",
     }
