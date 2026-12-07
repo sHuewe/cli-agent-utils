@@ -19,7 +19,10 @@ import tempfile
 
 from migrate_v3 import safe_path
 from theme_hierarchy import MAX_INDEX_ENTRIES, balanced_sizes, collect_themes, layout, read_hierarchy
-from navigation_tree import coverage, navigation_layout, read_navigation
+from navigation_tree import (
+    MAX_THEME_RELATIVE_PATH, PAGE_DIR, PAGE_DIGEST_LENGTH, PAGE_DIRECTORY_SUFFIX,
+    coverage, navigation_layout, read_navigation,
+)
 
 
 def _relative(current: str, target: str) -> str:
@@ -57,7 +60,7 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
         })
 
     def index(path: str, header: str, entries: list[tuple[str,str,str]],
-              description: str = "") -> None:
+              description: str = "", *, pagination_root: str | None = None) -> None:
         if path in artifacts or path in logical_links:
             raise ValueError(f"Index collision: {path}")
         logical_links[path] = [target for target, _, _ in entries]
@@ -66,11 +69,14 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
         if len(entries) > MAX_INDEX_ENTRIES:
             # Pagination is only a navigation layer, not a semantic theme.
             # Keep all canonical index paths and bound every generated page.
-            digest = hashlib.sha256(path.encode("utf-8")).hexdigest()[:20]
+            digest = hashlib.sha256(path.encode("utf-8")).hexdigest()[:PAGE_DIGEST_LENGTH]
+            # Keep recursive pagination in the original page directory. Otherwise
+            # each level would append another /_pages/ outside the path budget.
+            page_root = pagination_root if pagination_root is not None else posixpath.join(posixpath.dirname(path), PAGE_DIR)
             pages = []
             offset = 0
             for number, size in enumerate(balanced_sizes(len(entries), MAX_INDEX_ENTRIES), 1):
-                page = posixpath.join(posixpath.dirname(path), "_pages", f"{digest}-{number:04}.md")
+                page = posixpath.join(page_root, f"{digest}-{number:04}.md")
                 label = f"{header} – entries {offset+1}–{offset+size}"
                 page_entries = entries[offset:offset+size]
                 page_description = coverage([title for _, title, _ in page_entries])
@@ -80,9 +86,9 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
             # At extreme corpus sizes even the page directory can be large.
             # Recursively bound that directory without changing the root path.
             if len(pages) > MAX_INDEX_ENTRIES:
-                directory = posixpath.join(posixpath.dirname(path), "_pages", f"{digest}-directory.md")
+                directory = posixpath.join(page_root, digest + PAGE_DIRECTORY_SUFFIX)
                 directory_description = description or coverage([title for _, title, _ in entries])
-                index(directory, header + " – pages", pages, directory_description)
+                index(directory, header + " – pages", pages, directory_description, pagination_root=page_root)
                 pages = [(directory, header + " – pages", directory_description)]
             entries = pages
         rows = [f"# {_escape_label(header)}", ""]
@@ -191,6 +197,9 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
     all_paths=set(artifacts)|expected_concepts|{"inventory.json"}
     if len({path.casefold() for path in all_paths}) != len(all_paths):
         raise ValueError("Case-insensitive publication path collision.")
+    theme_path_length = max((len(path) for path in artifacts if path.startswith("themes/")), default=0)
+    if navigation is not None and theme_path_length > MAX_THEME_RELATIVE_PATH:
+        raise ValueError("Generated theme navigation exceeds portable relative path budget.")
     if any(len(targets) > MAX_INDEX_ENTRIES for targets in links.values()):
         raise ValueError("Generated index exceeds entry limit.")
     for page, targets in links.items():
@@ -226,6 +235,7 @@ def render(catalog: dict, tasks: list[dict], summaries: dict[str, dict],
         "theme_folder_count":len(folders_by_theme),
         "theme_depth":max((folder["path"].count("/") for folder in folders_by_theme), default=0),
         "theme_root_entries":len(overview),
+        "max_theme_path_length":theme_path_length,
         "max_index_entries":max(map(len, links.values()), default=0),
         "inventory_path":"inventory.json",
     }

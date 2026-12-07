@@ -279,6 +279,15 @@ concept content are preserved). Every generated navigation page has at most
 parents use real directories, not numbered pagination. No semantic leaf folder
 contains fewer than five themes. Every theme and concept remains reachable.
 Navigation pages and link labels include substantive scope descriptions.
+Theme directory components are at most 16 characters, shortened further for
+deep trees. Theme filenames use stems of at most 36 characters. Stable hash
+suffixes disambiguate shortened names while full titles remain in Markdown.
+The complete generated relative theme path, including pagination, is bounded
+to 150 characters (reported as `max_theme_path_length`). This keeps ordinary
+Windows workspaces within the traditional path limit; exceptionally long
+workspace roots or existing primary concept paths may still require OS
+long-path support or a shorter workspace path. No model checkpoints are
+changed by the publication naming rules.
 
 For an existing successful C run, update the flow files and rerun phase C.
 No deletion of Phase A/B, `state-b/`, `state-c/links/`, or the existing

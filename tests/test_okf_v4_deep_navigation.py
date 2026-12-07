@@ -1,7 +1,7 @@
 """Regression coverage for actual hierarchical Phase C decisions and rendering."""
 from copy import deepcopy
 import json
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import posixpath
 import re
 import sys
@@ -12,6 +12,7 @@ V4 = Path(__file__).resolve().parents[1] / "flow/okf/v4"
 sys.path.insert(0, str(V4))
 from navigation_tree import (
     BRANCH_MAX, LEAF_MAX, LEAF_MIN, TREE_BATCH, TREE_EXAMPLES,
+    MAX_THEME_RELATIVE_PATH, MAX_FOLDER_COMPONENT, MAX_THEME_STEM,
     navigation_layout, prepare_navigation,
     prepare_trees, read_navigation, read_trees, refined_nodes,
     validate_descriptions, validate_refinement, validate_tree,
@@ -252,3 +253,153 @@ def test_parent_and_root_model_requests_are_bounded(tmp_path, count):
             put(tmp_path, folder, task, decision)
         nodes = read_trees(tmp_path, "state-c", folder, nodes, tasks)
     assert len(nodes) <= BRANCH_MAX
+
+
+def test_deep_long_paths_are_portable_without_changing_tree_or_titles():
+    catalog = corpus(45)
+    inventory = catalog["concepts"]
+    # Preserve distinct canonical keys with a long common prefix.
+    for i, concept in enumerate(inventory):
+        concept["tags"] = [f"Planning processes and combat operational time management {i:03}"]
+    themes = collect_themes(inventory)
+    ids = sorted(themes)
+    assert len(ids) == 45
+    def leaf(i):
+        return {"id": f"leaf-{i}", "title": f"Time management and time constraints branch {i}",
+                "description": DESCRIPTION, "theme_ids": ids[i*5:(i+1)*5]}
+    # Eight nested parents with two children each, ending in a leaf.
+    node = leaf(8)
+    for i in reversed(range(8)):
+        node = {"id": f"parent-{i}", "title": f"Planning modes and time management level {i}",
+                "description": DESCRIPTION, "children": [leaf(i), node]}
+    navigation = {"nodes": [node], "descriptions": {}}
+    paths, folders = navigation_layout(themes, navigation)
+    assert len(set(paths.values())) == len(themes)
+    assert set(paths) == set(themes)
+    assert max(f["path"].count("/") for f in folders) == 9
+    assert max(map(len, paths.values())) <= MAX_THEME_RELATIVE_PATH
+    assert all(len(part) <= MAX_FOLDER_COMPONENT
+               for f in folders for part in f["path"].split("/")[1:])
+    assert all(len(Path(path).stem) <= MAX_THEME_STEM for path in paths.values())
+    assert len({f["path"].casefold() for f in folders}) == len(folders)
+    reversed_tree = deepcopy(navigation)
+    def reverse(node):
+        if "children" in node:
+            node["children"].reverse()
+            for child in node["children"]:
+                reverse(child)
+        else:
+            node["theme_ids"].reverse()
+    reverse(reversed_tree["nodes"][0])
+    assert navigation_layout(themes, reversed_tree)[0] == paths
+
+    summaries = {c["id"]: {"summary": c["summary"], "tags": c["tags"]} for c in inventory}
+    artifacts, report = render(catalog, [], summaries, [], navigation)
+    assert report["theme_depth"] == 9
+    assert report["max_theme_path_length"] <= MAX_THEME_RELATIVE_PATH
+    stage = PureWindowsPath(r"C:\dev\git\taran-ai\doctrines\okf-v4\.phase-c-stage-ccg82xq8")
+    for path in artifacts:
+        if path.startswith("themes/"):
+            full = stage.joinpath(*path.split("/"))
+            assert len(str(full)) < 260
+            assert len(str(full.parent)) < 248
+    for folder in folders:
+        page = artifacts[folder["path"] + "/index.md"].decode()
+        assert "# " + folder["title"] in page
+    for key, path in paths.items():
+        page = artifacts[path].decode()
+        assert "# " + themes[key]["title"] in page
+        target = themes[key]["members"][0]["path"]
+        assert posixpath.relpath(target, posixpath.dirname(path)) in page
+
+
+def test_compact_paths_disambiguate_long_common_prefix_and_keep_short_names():
+    catalog = corpus(3)
+    for i, concept in enumerate(catalog["concepts"]):
+        concept["tags"] = ["Operations" if i == 0 else
+                           f"Planning processes with very long identical shared prefix {i}"]
+    themes = collect_themes(catalog["concepts"])
+    paths, folders = navigation_layout(themes, {"nodes": [], "descriptions": {}})
+    assert not folders
+    assert paths["operations"] == "themes/operations.md"
+    assert len(set(paths.values())) == 3
+    assert all(len(Path(path).stem) <= MAX_THEME_STEM for path in paths.values())
+
+
+def test_compact_reserved_style_slug_and_duplicate_leaf_ids():
+    from navigation_tree import _compact_component
+    from migrate_v3 import theme_slug
+    key = theme_slug("管理")
+    name = _compact_component(key, key, 16, set())
+    assert len(name) <= 16
+    assert theme_slug(name) == name
+    catalog = corpus(5)
+    themes = collect_themes(catalog["concepts"])
+    ids = sorted(themes)
+    node = {"id": "leaf", "title": "Operations", "description": DESCRIPTION,
+            "theme_ids": ids + [ids[0]]}
+    with pytest.raises(ValueError, match="duplicate theme"):
+        navigation_layout(themes, {"nodes": [node], "descriptions": {}})
+
+
+def test_non_latin_folder_title_is_preserved_in_compact_layout():
+    catalog = corpus(5)
+    themes = collect_themes(catalog["concepts"])
+    node = {"id": "nonlatin-folder", "title": "指揮統制",
+            "description": DESCRIPTION, "theme_ids": sorted(themes)}
+    navigation = {"nodes": [node], "descriptions": {}}
+    paths, folders = navigation_layout(themes, navigation)
+    assert set(paths) == set(themes)
+    assert len(folders[0]["path"].split("/")[-1]) <= MAX_FOLDER_COMPONENT
+    summaries = {c["id"]: {"summary": c["summary"], "tags": c["tags"]} for c in catalog["concepts"]}
+    artifacts, _ = render(catalog, [], summaries, [], navigation)
+    assert "# 指揮統制" in artifacts[folders[0]["path"] + "/index.md"].decode("utf-8")
+
+
+def test_deep_pagination_directory_path_respects_budget():
+    from navigation_tree import THEME_TAIL_BUDGET, PAGE_DIR, PAGE_DIGEST_LENGTH, PAGE_DIRECTORY_SUFFIX
+    assert THEME_TAIL_BUDGET >= len(f"/{PAGE_DIR}/") + PAGE_DIGEST_LENGTH + len(PAGE_DIRECTORY_SUFFIX)
+    # 6,401 concepts force 81 pagination pages, so the directory page is
+    # itself paginated. Put this common tag at the deepest (eighth) level.
+    catalog = corpus(6401)
+    inventory = catalog["concepts"]
+    for i, concept in enumerate(inventory):
+        concept["tags"] = ["Shared operations"] + (
+            [f"Planning processes and coordination topic {i:03}"] if i < 39 else []
+        )
+    themes = collect_themes(inventory)
+    ids = sorted(themes)
+    assert len(ids) == 40
+    assert ids[-1] == "shared-operations"
+
+    def leaf(i):
+        return {"id": f"leaf-{i}", "title": f"Time management and operational coordination branch {i}",
+                "description": DESCRIPTION, "theme_ids": ids[i*5:(i+1)*5]}
+
+    node = leaf(7)
+    for i in reversed(range(7)):
+        node = {"id": f"parent-{i}", "title": f"Planning modes and time management level {i}",
+                "description": DESCRIPTION, "children": [leaf(i), node]}
+    navigation = {"nodes": [node], "descriptions": {}}
+    paths, _ = navigation_layout(themes, navigation)
+    summaries = {c["id"]: {"summary": c["summary"], "tags": c["tags"]} for c in inventory}
+    artifacts, report = render(catalog, [], summaries, [], navigation)
+    assert report["theme_depth"] == 8
+    assert report["max_theme_path_length"] <= MAX_THEME_RELATIVE_PATH
+    parent = posixpath.dirname(paths["shared-operations"])
+    directory_pages = [p for p in artifacts if p.startswith(parent + "/_pages/")
+                       and p.endswith(PAGE_DIRECTORY_SUFFIX)]
+    assert len(directory_pages) == 1
+    assert all(len(p) <= MAX_THEME_RELATIVE_PATH for p in artifacts if p.startswith("themes/"))
+    assert not any("/_pages/_pages/" in p for p in artifacts)
+    expected = {c["path"] for c in inventory}
+    def descendants(path):
+        result = set()
+        for target in re.findall(rb"^- .*?\]\(([^)]+)\)", artifacts[path], re.M):
+            resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), target.decode()))
+            if resolved in expected:
+                result.add(resolved)
+            else:
+                result.update(descendants(resolved))
+        return result
+    assert descendants(paths["shared-operations"]) == expected

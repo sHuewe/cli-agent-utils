@@ -22,6 +22,19 @@ TREE_BATCH = 24
 TREE_DEPTH = 3
 TREE_EXAMPLES = 3
 DESCRIPTION_BATCH = 20
+# Publication-only limits: do not change the model-task contract or identities.
+MAX_THEME_RELATIVE_PATH = 150
+MAX_FOLDER_COMPONENT = 16
+MAX_THEME_STEM = 36
+# Reserve the longest generated filename, including pagination directories.
+# Keep these constants in sync with the publisher's pagination naming.
+PAGE_DIR = "_pages"
+PAGE_DIGEST_LENGTH = 20
+PAGE_DIRECTORY_SUFFIX = "-directory.md"
+THEME_TAIL_BUDGET = max(
+    1 + MAX_THEME_STEM + len(".md"),
+    len(f"/{PAGE_DIR}/") + PAGE_DIGEST_LENGTH + len(PAGE_DIRECTORY_SUFFIX),
+)
 VERSION = "okf.navigation.v1"
 
 
@@ -381,15 +394,69 @@ def read_navigation(workspace, state, inventory, groups, plan, parents, top):
     return {"nodes": nodes, "descriptions": descriptions}
 
 
+def _compact_component(slug, identity, limit, allocated):
+    """Keep short names; otherwise use a readable stem and stable hash.
+
+    All inputs are canonical ASCII slugs. Uniqueness is scoped to siblings,
+    with deterministic collision handling independent of model output order.
+    """
+    if len(slug) <= limit and slug not in allocated:
+        allocated.add(slug)
+        return slug
+    for attempt in range(1024):
+        digest = _hash(["theme-path", identity, attempt])
+        if limit > 9:
+            prefix = re.sub(r"-+", "-", slug)[:limit - 9].rstrip("-")
+            candidate = prefix + "-" + digest[:8] if prefix else digest[:limit]
+        else:
+            candidate = digest[:limit]
+        # Hash-only names could theoretically equal a Windows reserved device
+        # stem at very small limits. Only use portable, canonical components.
+        if theme_slug(candidate) != candidate:
+            candidate = digest[:limit]
+        if candidate not in allocated and theme_slug(candidate) == candidate:
+            allocated.add(candidate)
+            return candidate
+    raise ValueError("Unable to allocate a unique compact theme path component.")
+
+
+def _navigation_depth(nodes):
+    stack = [(node, 1) for node in nodes]
+    seen = set()
+    depth = 0
+    while stack:
+        node, level = stack.pop()
+        if node["id"] in seen:
+            raise ValueError("Repeated navigation node.")
+        seen.add(node["id"])
+        depth = max(depth, level)
+        stack.extend((child, level + 1) for child in node.get("children", []))
+    return depth
+
+
+def _theme_files(ids, folder):
+    allocated = set()
+    return {key: f"{folder}/{_compact_component(key, key, MAX_THEME_STEM, allocated)}.md"
+            for key in sorted(ids)}
+
+
 def navigation_layout(themes, navigation):
     """Resolve paths in Python; validate coverage and every semantic folder."""
     nodes = navigation["nodes"]
     if not nodes:
         if len(themes) > LEAF_MAX:
             raise ValueError("Large inventory needs a semantic navigation tree.")
-        return {key: f"themes/{key}.md" for key in themes}, []
+        return _theme_files(themes, "themes"), []
     if len(nodes) > BRANCH_MAX:
         raise ValueError("Too many root branches.")
+    # Allocate a budget across the deepest complete path, rather than only
+    # limiting each folder in isolation. Keep tree depth and full display
+    # labels unchanged, including on Windows workspaces without long paths.
+    depth = _navigation_depth(nodes)
+    folder_limit = min(MAX_FOLDER_COMPONENT,
+                       (MAX_THEME_RELATIVE_PATH - len("themes") - THEME_TAIL_BUDGET) // depth - 1)
+    if folder_limit < 6:
+        raise ValueError("Theme tree is too deep for the portable relative path budget.")
     paths = {}
     folders = []
     seen_nodes = set()
@@ -399,14 +466,8 @@ def navigation_layout(themes, navigation):
             if node["id"] in seen_nodes:
                 raise ValueError("Repeated navigation node.")
             seen_nodes.add(node["id"])
-            # Short components limit path length on Windows. The suffix is
-            # derived from membership, never model-provided filenames.
-            slug = theme_slug(node["title"])[:30].rstrip("-")
-            if slug in allocated:
-                slug += "--" + node["id"][2:10]
-            if slug in allocated:
-                raise ValueError("Navigation folder collision.")
-            allocated.add(slug)
+            slug = _compact_component(theme_slug(node["title"]), node["id"],
+                                      folder_limit, allocated)
             path = parent + "/" + slug
             folder = {"path": path, "parent": parent, "title": node["title"],
                       "description": node["description"], "theme_ids": []}
@@ -416,10 +477,9 @@ def navigation_layout(themes, navigation):
                 if not LEAF_MIN <= len(ids) <= LEAF_MAX:
                     raise ValueError("Leaf folder size outside 5..24 themes.")
                 folder["theme_ids"] = ids
-                for key in ids:
-                    if key not in themes or key in paths:
-                        raise ValueError("Unknown or duplicate theme in navigation.")
-                    paths[key] = f"{path}/{key}.md"
+                if len(set(ids)) != len(ids) or any(key not in themes or key in paths for key in ids):
+                    raise ValueError("Unknown or duplicate theme in navigation.")
+                paths.update(_theme_files(ids, path))
             else:
                 if not 2 <= len(node["children"]) <= BRANCH_MAX:
                     raise ValueError("Parent folder size outside 2..12 branches.")
@@ -427,6 +487,8 @@ def navigation_layout(themes, navigation):
     descend(nodes, "themes")
     if set(paths) != set(themes):
         raise ValueError("Navigation tree does not cover every theme exactly once.")
+    if any(len(path) > MAX_THEME_RELATIVE_PATH for path in paths.values()):
+        raise ValueError("Generated theme path exceeds portable relative path budget.")
     return paths, folders
 
 
