@@ -340,3 +340,66 @@ def test_compact_reserved_style_slug_and_duplicate_leaf_ids():
             "theme_ids": ids + [ids[0]]}
     with pytest.raises(ValueError, match="duplicate theme"):
         navigation_layout(themes, {"nodes": [node], "descriptions": {}})
+
+
+def test_non_latin_folder_title_is_preserved_in_compact_layout():
+    catalog = corpus(5)
+    themes = collect_themes(catalog["concepts"])
+    node = {"id": "nonlatin-folder", "title": "指揮統制",
+            "description": DESCRIPTION, "theme_ids": sorted(themes)}
+    navigation = {"nodes": [node], "descriptions": {}}
+    paths, folders = navigation_layout(themes, navigation)
+    assert set(paths) == set(themes)
+    assert len(folders[0]["path"].split("/")[-1]) <= MAX_FOLDER_COMPONENT
+    summaries = {c["id"]: {"summary": c["summary"], "tags": c["tags"]} for c in catalog["concepts"]}
+    artifacts, _ = render(catalog, [], summaries, [], navigation)
+    assert "# 指揮統制" in artifacts[folders[0]["path"] + "/index.md"].decode("utf-8")
+
+
+def test_deep_pagination_directory_path_respects_budget():
+    from navigation_tree import THEME_TAIL_BUDGET, PAGE_DIR, PAGE_DIGEST_LENGTH, PAGE_DIRECTORY_SUFFIX
+    assert THEME_TAIL_BUDGET >= len(f"/{PAGE_DIR}/") + PAGE_DIGEST_LENGTH + len(PAGE_DIRECTORY_SUFFIX)
+    # 6,401 concepts force 81 pagination pages, so the directory page is
+    # itself paginated. Put this common tag at the deepest (eighth) level.
+    catalog = corpus(6401)
+    inventory = catalog["concepts"]
+    for i, concept in enumerate(inventory):
+        concept["tags"] = ["Shared operations"] + (
+            [f"Planning processes and coordination topic {i:03}"] if i < 39 else []
+        )
+    themes = collect_themes(inventory)
+    ids = sorted(themes)
+    assert len(ids) == 40
+    assert ids[-1] == "shared-operations"
+
+    def leaf(i):
+        return {"id": f"leaf-{i}", "title": f"Time management and operational coordination branch {i}",
+                "description": DESCRIPTION, "theme_ids": ids[i*5:(i+1)*5]}
+
+    node = leaf(7)
+    for i in reversed(range(7)):
+        node = {"id": f"parent-{i}", "title": f"Planning modes and time management level {i}",
+                "description": DESCRIPTION, "children": [leaf(i), node]}
+    navigation = {"nodes": [node], "descriptions": {}}
+    paths, _ = navigation_layout(themes, navigation)
+    summaries = {c["id"]: {"summary": c["summary"], "tags": c["tags"]} for c in inventory}
+    artifacts, report = render(catalog, [], summaries, [], navigation)
+    assert report["theme_depth"] == 8
+    assert report["max_theme_path_length"] <= MAX_THEME_RELATIVE_PATH
+    parent = posixpath.dirname(paths["shared-operations"])
+    directory_pages = [p for p in artifacts if p.startswith(parent + "/_pages/")
+                       and p.endswith(PAGE_DIRECTORY_SUFFIX)]
+    assert len(directory_pages) == 1
+    assert all(len(p) <= MAX_THEME_RELATIVE_PATH for p in artifacts if p.startswith("themes/"))
+    assert not any("/_pages/_pages/" in p for p in artifacts)
+    expected = {c["path"] for c in inventory}
+    def descendants(path):
+        result = set()
+        for target in re.findall(rb"^- .*?\]\(([^)]+)\)", artifacts[path], re.M):
+            resolved = posixpath.normpath(posixpath.join(posixpath.dirname(path), target.decode()))
+            if resolved in expected:
+                result.add(resolved)
+            else:
+                result.update(descendants(resolved))
+        return result
+    assert descendants(paths["shared-operations"]) == expected

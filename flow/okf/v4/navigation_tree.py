@@ -26,8 +26,15 @@ DESCRIPTION_BATCH = 20
 MAX_THEME_RELATIVE_PATH = 150
 MAX_FOLDER_COMPONENT = 16
 MAX_THEME_STEM = 36
-# Room for either /<36-character stem>.md or /_pages/<digest>-NNNN.md.
-THEME_TAIL_BUDGET = 40
+# Reserve the longest generated filename, including pagination directories.
+# Keep these constants in sync with the publisher's pagination naming.
+PAGE_DIR = "_pages"
+PAGE_DIGEST_LENGTH = 20
+PAGE_DIRECTORY_SUFFIX = "-directory.md"
+THEME_TAIL_BUDGET = max(
+    1 + MAX_THEME_STEM + len(".md"),
+    len(f"/{PAGE_DIR}/") + PAGE_DIGEST_LENGTH + len(PAGE_DIRECTORY_SUFFIX),
+)
 VERSION = "okf.navigation.v1"
 
 
@@ -405,6 +412,8 @@ def _compact_component(slug, identity, limit, allocated):
             candidate = digest[:limit]
         # Hash-only names could theoretically equal a Windows reserved device
         # stem at very small limits. Only use portable, canonical components.
+        if theme_slug(candidate) != candidate:
+            candidate = digest[:limit]
         if candidate not in allocated and theme_slug(candidate) == candidate:
             allocated.add(candidate)
             return candidate
