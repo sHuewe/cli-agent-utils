@@ -26,8 +26,8 @@ def _validate_wins(wins, n):
 
 
 def _confidence(value):
-    if type(value) not in (int, float) or not .8 <= value <= .999:
-        raise ValueError("Confidence must be in 0.8..0.999")
+    if type(value) not in (int, float) or not .68 <= value <= .999:
+        raise ValueError("Confidence must be in 0.68..0.999")
     return value
 
 

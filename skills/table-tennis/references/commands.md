@@ -11,7 +11,7 @@ Example tool arguments:
 
 All examples run from the skill root; the command lines below are the script tool's args, not alternative script paths. IDs below are placeholders. Python 3.11+ with system timezone data (Europe/Berlin); no pip dependencies. Global --output goes before the command.
 
-- `search-club --name Fritzdorf` and `search-player --name "Example Player"`: targeted anonymous search, optional --page.
+- `search-club --name "Example Club"` and `search-player --name "Example Player"`: targeted anonymous search, optional --page.
 - `club-teams --club-number 12345 --association WTTV --season 26--27`: exact season filter, team_id, group_id, team_name and league_name.
 - `team-players --team-id 123`: names and rank, no guaranteed Q-TTR.
 - `team-schedule --team-id 123 --season 26--27`: opponent IDs and dates.
@@ -29,6 +29,8 @@ All examples run from the skill root; the command lines below are the script too
 - `doubles-analysis --team-id 123 --association WTTV --season 26--27 --group-id 456 --half gesamt --last-matches 10`: descriptive results for actual doubles pairs; optional verified --league (default x). One group schedule request plus up to 19 completed reports, default 10. For known meetings instead use `doubles-analysis --team-id 123 --team-name "Example Club III" --meeting-id 789 --meeting-id 790` (repeat IDs, omit group arguments). Team name only used for exact side identification if report IDs are missing. No ratings or simulations. Output groups unordered player-ID pairs with played, wins, losses, win_rate, sets and per-match evidence, skipped/missing reports and exclusion counts. See [doubles.md](doubles.md).
 - `win-probability --player 1200 --opponent 1300 --rating-kind ttr`: one singles win probability for each player, using the existing TTR formula.
 - `simulate-bundessystem --home 1400 1300 1200 1100 --away 1350 1250 1200 1050 --rating-kind ttr`: all ten games, 100 simulations by default. Optional `--n 10000`, `--seed 42` (default 0), `--home-doubles 1 4 2 3` and `--away-doubles 1 3 2 4` (positions of D1 then D2; both default to 1 2 3 4). Input ratings are in actual lineup order, not sorted.
+- `player-analysis --matches-file /work/input/matches.csv --player-id player-001 --ratings-file /work/input/ratings.csv --windows 10 20 --rating-kind ttr`: complete offline individual analysis. Alternatively use `--reference-ttr` and optional `--reference-date`; `--k 16` enables explicit event-chain checks. Use global `--output /output/result.json` for large output.
+- `team-compare --analyses-file /work/input/analyses.json --subset all`: exact conditional pairwise strength tests and Holm-adjusted p-values; optional `--subset league`. Input is an array of player-analysis output objects, with unique player IDs.
 - `performance-rating --opponents 1200 1250 1300 1350 --wins 3 --reference-ttr 1200 --rating-kind ttr`: fitted performance rating and exact confidence interval.
 - `performance-analysis --opponents 1200 1250 1300 1350 --wins 3 --player 1200 --rating-kind ttr`: expected versus actual wins, exact tail probabilities and performance rating.
 - `performance-history --matches-file /work/input/matches.json --window 20 --stride 1 --rating-kind ttr`: rolling performance windows, optional historical player ratings. See [performance.md](performance.md) for all parameters, input format, interpretation and limitations.

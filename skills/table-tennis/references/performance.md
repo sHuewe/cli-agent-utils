@@ -11,6 +11,57 @@ Example tool arguments:
 ```
 No official TTR is calculated or updated by these commands.
 
+## CSV contract (one player per file)
+
+UTF-8 (optional BOM), comma separator, unique case-sensitive headers.
+Required: Datum (ISO YYYY-MM-DD), TTR_Gegner and TTR_INITIAL (integer
+pre-event ratings 0..4000), Ergebnis (3:0, 3:1, 3:2, 0:3, 1:3, 2:3).
+Optional Mannschaft (nonempty for league; blank for non-league) and Spieler
+(opponent display field, ignored for calculations); extra columns are ignored.
+Only completed rated singles; the data owner must exclude walkovers/doubles.
+Rows are stably sorted by date; preserve actual order within one day.
+Invalid rows fail with a line-specific error. Existing JSON input remains supported.
+
+```csv
+Datum,Mannschaft,Spieler,TTR_Gegner,Ergebnis,TTR_INITIAL
+2026-10-01,league-opponent-001,opponent-001,1250,3:1,1200
+2026-10-01,league-opponent-001,opponent-002,1190,1:3,1200
+```
+
+Current ratings are separate: UTF-8 CSV with unique exact player_id, ttr,
+date (ISO). Each history filename in the team flow is player_id.csv;
+player_id uses ASCII letters, digits, underscores or hyphens, 1..64 characters.
+
+```csv
+player_id,ttr,date
+player-001,1203,2026-10-02
+```
+
+Direct context transfer (no raw CSV in LLM context):
+```json
+{"skill":"table-tennis","script":"scripts/tt.py","args":["player-analysis","--matches-file","/work/input/matches.csv","--player-id","player-001","--ratings-file","/work/input/ratings.csv","--rating-kind","ttr"],"inputs":[{"name":"matches.csv","context_file":"histories/player-001.csv"},{"name":"ratings.csv","context_file":"current_ratings"}]}
+```
+
+player-analysis returns all-singles and (when identifiable) league-only fits,
+68/80/90/95/99% exact intervals, Fisher information at finite fitted strength,
+historical and current baseline expectations separately, compact rolling
+windows (default 10 and 20, stride 5), and optional daily event-chain diagnostics
+with explicit --k. Too-short windows are reported as unavailable. One event per
+date and fixed K are assumptions; ambiguous same-day initial ratings are not
+silently chained. An unbounded estimate has null information at the estimate.
+Use --output /output/result.json before the subcommand for large output.
+
+team-compare accepts a JSON array of player-analysis outputs. It conditions on
+combined wins in each pair under the logistic model; the common strength
+nuisance parameter cancels. It computes the conditional MLE and exact
+equal-tailed interval for strength A minus B and a conservative two-sided test
+of zero difference. A null estimate/bound can be unbounded or unidentified
+(see estimate_status). Holm correction controls the pairwise family under the
+model; intervals are pointwise, not simultaneous. Independence, fixed
+opponent ratings, and constant latent strength are assumptions; shared
+head-to-head games or correlated histories can violate independence.
+Non-significance is not equivalence and never determines legal roster order.
+
 ## Inputs and commands
 
 For aggregate data, supply one opponent rating per rated singles and the
@@ -23,7 +74,7 @@ python scripts/tt.py performance-rating --opponents 1200 1250 1300 1350 --wins 3
 python scripts/tt.py performance-analysis --opponents 1200 1250 1300 1350 --wins 3 --player 1200 --rating-kind ttr
 ```
 
-All commands accept `--confidence` (default 0.95, range 0.8..0.999),
+All commands accept `--confidence` (default 0.95, range 0.68..0.999),
 `--reference-ttr` (optional comparison rating), and `--rating-kind`
 (`ttr`, `qttr`, `estimate`; default estimate). Use ttr for actual TTR
 data, qttr for Q-TTR-based estimates and estimate for mixed/approximate

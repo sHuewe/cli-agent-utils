@@ -1,5 +1,6 @@
 """CLI entry point. JSON output; Python 3.11+ standard library only."""
 import argparse
+import csv
 from datetime import datetime
 import json
 from pathlib import Path
@@ -12,6 +13,8 @@ from ttr import calculate, scenarios, win_probability
 from simulation import simulate_bundessystem
 from performance import (MAX_INPUT_BYTES, performance_rating, performance_analysis,
                          performance_history, validate_matches)
+from player_performance import (read_matches, read_match_csv, player_analysis, current_rating,
+                                team_compare, player_id)
 
 def current_season():
     now = datetime.now(ZoneInfo("Europe/Berlin"))
@@ -125,7 +128,7 @@ def parser():
     for command in ("performance-rating", "performance-analysis", "performance-history"):
         q = sub.add_parser(command, help="Offline statistical analysis of rated singles")
         source = q.add_mutually_exclusive_group(required=True)
-        source.add_argument("--matches-file", type=Path, help="Chronological JSON array of rated singles")
+        source.add_argument("--matches-file", type=Path, help="Chronological JSON array or validated singles CSV")
         if command != "performance-history":
             source.add_argument("--opponents", nargs="+", type=int)
             q.add_argument("--wins", type=int, help="Required with --opponents")
@@ -137,17 +140,28 @@ def parser():
         if command == "performance-history":
             q.add_argument("--window", type=int, default=20)
             q.add_argument("--stride", type=int, default=1)
+    q = sub.add_parser("player-analysis", help="Complete offline CSV/JSON performance analysis")
+    q.add_argument("--matches-file", type=Path, required=True)
+    q.add_argument("--player-id", type=player_id)
+    reference = q.add_mutually_exclusive_group()
+    reference.add_argument("--reference-ttr", type=int)
+    reference.add_argument("--ratings-file", type=Path)
+    q.add_argument("--reference-date")
+    q.add_argument("--windows", nargs="+", type=int, default=[10, 20])
+    q.add_argument("--stride", type=int, default=5)
+    q.add_argument("--k", type=int, help="Optional explicit K for daily event-chain checks")
+    q.add_argument("--rating-kind", choices=["ttr", "qttr", "estimate"], default="estimate")
+    q = sub.add_parser("team-compare", help="Direct conditional tests of strength differences")
+    q.add_argument("--analyses-file", type=Path, required=True)
+    q.add_argument("--confidence", type=float, default=.95)
+    q.add_argument("--subset", choices=["all", "league"], default="all")
     return p
 
 
 def _performance_command(a):
     rows = None
     if a.matches_file is not None:
-        with a.matches_file.open("rb") as source:
-            raw = source.read(MAX_INPUT_BYTES+1)
-        if len(raw) > MAX_INPUT_BYTES:
-            raise ValueError("Match input exceeds byte limit")
-        rows = validate_matches(json.loads(raw.decode("utf-8")))
+        rows = read_matches(a.matches_file)
         if getattr(a, "wins", None) is not None:
             raise ValueError("--wins is not valid with --matches-file; use recorded outcomes")
         opponents = [row["opponent_rating"] for row in rows]
@@ -179,6 +193,25 @@ def dispatch(a, c):
     cmd = a.command
     if cmd.startswith("performance-"):
         return _performance_command(a)
+    if cmd == "player-analysis":
+        if a.matches_file.suffix.lower() == ".csv":
+            rows, league = read_match_csv(a.matches_file)
+        else:
+            rows, league = read_matches(a.matches_file), None
+        reference, reference_date = a.reference_ttr, a.reference_date
+        if a.ratings_file is not None:
+            if a.player_id is None or a.reference_date is not None:
+                raise ValueError("--ratings-file requires --player-id and supplies the reference date")
+            record = current_rating(a.ratings_file, a.player_id)
+            reference, reference_date = record["ttr"], record["date"]
+        return {**player_analysis(rows, a.player_id, reference, reference_date,
+                                  a.windows, a.stride, a.k, league), "rating_kind": a.rating_kind}
+    if cmd == "team-compare":
+        with a.analyses_file.open("rb") as source:
+            raw = source.read(8_000_001)
+        if len(raw) > 8_000_000:
+            raise ValueError("Team analysis input exceeds byte limit")
+        return team_compare(json.loads(raw.decode("utf-8")), a.confidence, a.subset)
     if cmd == "win-probability":
         p = win_probability(a.player, a.opponent)
         return {"player": a.player, "opponent": a.opponent,
@@ -248,7 +281,7 @@ def main(argv=None):
                 raise ValueError("Result too large for stdout; use --output /output/result.json")
             print(encoded)
         return 0
-    except (APIError, ValueError, OSError, KeyError, TypeError) as exc:
+    except (APIError, ValueError, OSError, KeyError, TypeError, csv.Error) as exc:
         print(json.dumps({"error": str(exc), "request_count": client.requests}, ensure_ascii=False), file=sys.stderr)
         return 1
 

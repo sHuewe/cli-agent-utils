@@ -39,3 +39,14 @@ season = "26--27"
 # description = "Current TTR ratings (not Q-TTR); see date column."
 # Suggested CSV columns: player,ttr,date (ISO date; use qttr instead of ttr
 # for published Q-TTR). Do not mix rating types without identifying each row.
+
+# Named on-demand resource and opt-in nonrecursive collection. Actual values
+# stay in the user's private context directory, not the repository.
+# [skills.context_files.table-tennis.current_ratings]
+# path = "ratings/current.csv"
+# mode = "resource"
+# description = "Current ratings CSV: player_id,ttr,date"
+# [skills.context_collections.table-tennis.histories]
+# directory = "matches/season"
+# extensions = [".csv"]
+# description = "One rated singles CSV per player_id"
