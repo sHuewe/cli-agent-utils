@@ -31,7 +31,7 @@ def reject(root, folder, mode, task, output, message):
 @pytest.mark.parametrize("folder,names", [
     (OKF, ["phase-b.toml", "phase-c.toml"]),
     (SOURCE, ["phase-a.toml", "phase-b.toml", "phase-c.toml",
-              "documentation/phase-d.toml", "documentation/phase-e.toml",
+              "documentation/phase-d.toml", "documentation/phase-e.toml", "documentation/republish.toml",
               "okf/phase-d.toml", "okf/phase-e.toml"]),
 ])
 def test_every_json_model_step_has_validator(folder, names):

@@ -48,12 +48,13 @@ cli-agent-flow run flow/source_knowledge/documentation/phase-d.toml --workspace 
 cli-agent-flow run flow/source_knowledge/documentation/phase-e.toml --workspace .
 ```
 Run either or both output branches. Results: source-knowledge/okf/index.md
-and source-knowledge/docs/documentation.md (multi layout: functional and technical documents
-linked from index.md). All analysis state is under source-knowledge/state.
+and source-knowledge/docs/index.md with separate functional and technical
+Markdown documents. All analysis state is under source-knowledge/state.
 A inventories and chunks, B independently reviews source claims, C groups
 bounded batches into a shared topic registry, D creates per-format plans,
-E independently reviews/repairs each section and publishes Python-generated
-navigation and source references. LLMs have no workspace or tool access. Stable task keys
+E independently reviews/repairs each section. The documentation branch then
+organizes reviewed topics into chapters and creates a short project abstract
+before publishing Python-generated navigation and source references. LLMs have no workspace or tool access. Stable task keys
 bind prompts, schema, source content, module context and prior responses.
 No model writes Markdown, YAML, IDs or output paths.
 
@@ -107,11 +108,33 @@ is guaranteed. A view with no supported facts is not filled with invented text.
 
 OKF publishes user/shared topics under the existing category folders and
 developer topics under `technical/<category>/`, with recursive navigation and
-relative cross-view links. Single-document Markdown publishes a functional
-part followed by a technical part (only when the corresponding view exists).
-Multi-document Markdown publishes up to two documents,
-`functional-documentation.md` and `technical-documentation.md`, linked from
-`index.md`. Both layouts include related-section links and source references.
+relative cross-view links. Human-documentation Phase E now publishes up to
+two separate documents, `functional-documentation.md` and
+`technical-documentation.md`, linked from `index.md` with a project abstract.
+Only views with supported facts are emitted. Each document has a short
+view-specific abstract, a compact table of contents listing chapters and
+subchapters, fixed category chapters and semantically ordered subchapters.
+Topic organization uses bounded batches of at most 24 existing topics,
+with 3–16 topics per subchapter (fewer for small categories). Existing
+reviewed section bodies, IDs and source references are preserved; relative
+cross-document links are recalculated. Abstracts and chapter descriptions are
+based on bounded samples of verified Knowledge Items, not invented facts.
+
+For an already completed documentation run, update the flow files and run
+only the standalone publication continuation:
+
+```powershell
+cli-agent-flow run flow/source_knowledge/documentation/republish.toml --workspace .
+```
+
+No deletion of Phase A–D or draft/review checkpoints is required. The canonical
+D plan and section review task identities remain unchanged, even if the
+stored `document_layout` is `single`. The new structured publisher always
+splits views at publication time. The old Python `publish` action still
+supports the configured single/multi layouts for legacy callers. New
+content-addressed decisions are in `state/docs/chapters/` and
+`state/docs/abstracts/`. Existing untouched managed output is atomically
+replaced; manual edits remain protected.
 
 The audience field changes the extraction/review data contract and the
 knowledge, topic and plan registry versions. Existing pre-audience states

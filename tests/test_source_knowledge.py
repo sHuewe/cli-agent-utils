@@ -123,6 +123,7 @@ def test_system_prompt_roles_are_scoped_to_model_steps():
         "phase-c.toml": {"group": "topics"},
         "okf/phase-e.toml": {"write": "write-okf", "review": "review-okf"},
         "documentation/phase-e.toml": {"write": "write-docs", "review": "review-docs"},
+        "documentation/republish.toml": {"chapters": "structure-docs", "abstract": "structure-docs"},
     }
     for path in ROOT.rglob("*.toml"):
         flow = tomllib.loads(path.read_text(encoding="utf-8"))
