@@ -54,5 +54,8 @@ workspace_access = "none"
 output = "results/report.md"
 overwrite_output = true
 
+[steps.tool_policy]
+allowed_tools = []
+
 [steps.vars]
 comparison = "${steps.team_comparison.output}"
