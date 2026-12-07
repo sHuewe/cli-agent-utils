@@ -11,8 +11,8 @@ from doubles import analyze_doubles
 from mytt_client import APIError, MyTTClient
 from ttr import calculate, scenarios, win_probability
 from simulation import simulate_bundessystem
-from performance import (MAX_INPUT_BYTES, performance_rating, performance_analysis,
-                         performance_history, validate_matches)
+from performance import (performance_rating, performance_analysis,
+                         performance_history)
 from player_performance import (read_matches, read_match_csv, player_analysis, current_rating,
                                 team_compare, player_id)
 

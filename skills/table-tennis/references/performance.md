@@ -51,7 +51,7 @@ date and fixed K are assumptions; ambiguous same-day initial ratings are not
 silently chained. An unbounded estimate has null information at the estimate.
 Use --output /output/result.json before the subcommand for large output.
 
-team-compare accepts a JSON array of player-analysis outputs. It conditions on
+team-compare accepts a JSON array of player-analysis outputs or the Flow foreach aggregate {"iterations":[{"id":"...","output":{...}}]}. It conditions on
 combined wins in each pair under the logistic model; the common strength
 nuisance parameter cancels. It computes the conditional MLE and exact
 equal-tailed interval for strength A minus B and a conservative two-sided test

@@ -8,7 +8,7 @@ from datetime import date
 from itertools import combinations, groupby
 from pathlib import Path
 
-from performance import (MAX_INPUT_BYTES, MAX_MATCHES, _confidence, _probability,
+from performance import (MAX_INPUT_BYTES, MAX_MATCHES, _confidence, _probability, _opponents, _validate_wins,
                          performance_rating, performance_analysis, performance_history,
                          validate_matches)
 from ttr import _rating, calculate
@@ -282,11 +282,19 @@ def team_compare(analyses, confidence=.95, subset="all"):
     _confidence(confidence)
     if subset not in {"all", "league"}:
         raise ValueError("Invalid subset")
+    if isinstance(analyses, dict) and set(analyses) == {"iterations"}:
+        iterations = analyses["iterations"]
+        if not isinstance(iterations, list) or any(
+                not isinstance(entry, dict) or set(entry) != {"id", "output"} for entry in iterations):
+            raise ValueError("Invalid Flow foreach aggregate")
+        analyses = [entry["output"] for entry in iterations]
     if not isinstance(analyses, list) or not 1 <= len(analyses) <= MAX_PLAYERS:
         raise ValueError(f"Provide 1..{MAX_PLAYERS} player analyses")
     players = []
     seen = set()
     excluded = []
+    summaries = []
+    rating_kinds = set()
     for analysis in analyses:
         if not isinstance(analysis, dict):
             raise ValueError("Expected player-analysis JSON objects")
@@ -294,7 +302,10 @@ def team_compare(analyses, confidence=.95, subset="all"):
             if analysis.get("command") != "player-analysis":
                 raise ValueError("Expected player-analysis results")
             analysis = analysis["data"]
+        if not isinstance(analysis, dict):
+            raise ValueError("Invalid player-analysis data")
         identity = player_id(analysis.get("player_id"))
+        rating_kinds.add(analysis.get("rating_kind", "estimate"))
         if identity.casefold() in seen:
             raise ValueError("Duplicate player_id in team comparison")
         seen.add(identity.casefold())
@@ -306,8 +317,25 @@ def team_compare(analyses, confidence=.95, subset="all"):
         opponents = sufficient["opponent_ratings"]
         wins = sufficient["wins"]
         # Revalidate and recompute from sufficient statistics, never trust fitted values.
-        performance_rating(opponents, wins, confidence)
+        opponents = _opponents(opponents)
+        _validate_wins(wins, len(opponents))
         players.append((identity, wins, len(opponents), _log_weights(opponents)))
+        # Retain useful compact individual evidence for the report. Raw rolling
+        # windows remain in the per-player results, not in the model prompt.
+        summary = {"player_id": identity, "reference_ttr": analysis.get("reference_ttr"),
+                   "reference_date": analysis.get("reference_date"),
+                   "fit": performance_rating(opponents, wins, confidence, analysis.get("reference_ttr")),
+                   "information": fit.get("information"),
+                   "historical_expected_wins": fit.get("historical_baseline", {}).get("expected_wins"),
+                   "historical_wins_above_expectation": fit.get("historical_baseline", {}).get("wins_above_expectation"),
+                   "historical_model_p_value": fit.get("historical_baseline", {}).get("two_sided_p_value"),
+                   "current_expected_wins": (fit.get("current_baseline") or {}).get("expected_wins"),
+                   "current_model_p_value": (fit.get("current_baseline") or {}).get("two_sided_p_value")}
+        if subset == "all":
+            summary["history_endpoints"] = [
+                {"window": h["window"], "first": h["windows"][0], "last": h["windows"][-1]}
+                for h in analysis.get("history", []) if h.get("status") == "calculated"]
+        summaries.append(summary)
     players.sort(key=lambda row: row[0])
     pairs = [_pair(a, b, confidence) for a,b in combinations(players, 2)]
     ordered = sorted(pairs, key=lambda result: result["p_value"])
@@ -317,6 +345,8 @@ def team_compare(analyses, confidence=.95, subset="all"):
         result["holm_adjusted_p_value"] = previous
         result["significant_after_holm"] = previous <= 1-confidence
     return {"subset": subset, "players": [row[0] for row in players], "excluded": excluded,
+            "rating_kind": next(iter(rating_kinds)) if len(rating_kinds) == 1 else "estimate",
+            "player_summaries": sorted(summaries, key=lambda row: row["player_id"]),
             "confidence": confidence, "pairs": pairs,
             "method": "Exact conditional logistic win-count comparison: condition on combined wins, eliminating common strength. "
                       "Estimate and interval are for A minus B, with pointwise equal-tailed intervals; Holm adjusts pairwise p-values.",

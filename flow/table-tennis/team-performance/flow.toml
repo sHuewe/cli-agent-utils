@@ -1,0 +1,58 @@
+version = 1
+
+[[steps]]
+id = "inventory"
+output = "results/inventory.json"
+overwrite_output = true
+
+[steps.skill_context_inventory]
+skill = "table-tennis"
+collection = "histories"
+shared_context_files = ["current_ratings"]
+
+[[steps]]
+id = "player_analysis"
+foreach = "steps.inventory.output.items"
+iteration_id = "${item.id}"
+output = "results/players/${item.id}-${item.fingerprint}.json"
+overwrite_output = false
+
+[steps.skill_script]
+skill = "table-tennis"
+script = "scripts/tt.py"
+args = ["--output", "/output/result.json", "player-analysis", "--matches-file", "/work/input/matches.csv", "--player-id=${item.stem}", "--ratings-file", "/work/input/ratings.csv", "--windows", "10", "20", "--rating-kind", "ttr"]
+result_file = "result.json"
+
+[[steps.skill_script.inputs]]
+name = "matches.csv"
+context_file = "${item.name}"
+
+[[steps.skill_script.inputs]]
+name = "ratings.csv"
+context_file = "current_ratings"
+
+[[steps]]
+id = "team_comparison"
+output = "results/comparison.json"
+overwrite_output = true
+
+[steps.skill_script]
+skill = "table-tennis"
+script = "scripts/tt.py"
+args = ["--output", "/output/result.json", "team-compare", "--analyses-file", "/work/input/analyses.json", "--subset", "all"]
+result_file = "result.json"
+
+[[steps.skill_script.inputs]]
+name = "analyses.json"
+text = "${steps.player_analysis.output}"
+
+[[steps]]
+id = "report"
+prompt_file = "report.md"
+skills = ["table-tennis"]
+workspace_access = "none"
+output = "results/report.md"
+overwrite_output = true
+
+[steps.vars]
+comparison = "${steps.team_comparison.output}"

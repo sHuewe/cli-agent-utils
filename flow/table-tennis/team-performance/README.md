@@ -1,0 +1,82 @@
+# Team performance analysis
+
+A private, repeatable offline analysis of completed rated singles, with one
+native sandbox execution per player, a deterministic direct pairwise comparison
+and one LLM report. No real player or club data belongs in this repository.
+
+## Setup
+
+Requires cli-agent with native skill-script Flow steps and context collections,
+the installed table-tennis skill, and an administrator-approved Python sandbox.
+Copy this entire directory to a **separate private workspace**; run the flow from
+that workspace (skill installation roots must be disjoint). Keep data and
+generated reports out of Git. The model is used only for the final interpretation.
+
+Add to the workspace's private .cli-agent/project.toml (or the user config):
+
+```toml
+[skills.context_files.table-tennis.current_ratings]
+path = "ratings/current.csv"
+mode = "resource"
+description = "Current ratings, keyed by player_id"
+
+[skills.context_collections.table-tennis.histories]
+directory = "matches/season"
+extensions = [".csv"]
+description = "One CSV per player's historical rated singles"
+```
+
+Files resolve under .cli-agent/context in the workspace, then the application's
+context directory. The histories directory is nonrecursive. Use opaque IDs,
+e.g. player-001.csv, and exactly the same ID in ratings/current.csv.
+
+History format (UTF-8, comma-separated, no real names in the examples):
+
+```csv
+Datum,Mannschaft,Spieler,TTR_Gegner,Ergebnis,TTR_INITIAL
+2026-10-01,league-opponent-001,opponent-001,1250,3:1,1200
+2026-10-01,league-opponent-001,opponent-002,1190,1:3,1200
+```
+
+Mannschaft and Spieler are optional; the remaining columns are required.
+When Mannschaft is included, a blank value means non-league. Histories must
+contain only rated singles; exclude doubles and unrated walkovers. Use
+pre-event ratings, no Q-TTR substitutions. Filenames must be unique ASCII
+player IDs (letters, digits, hyphens, underscores, up to 64 characters).
+Use all recorded events from the same intended season for each player.
+
+Current ratings file:
+
+```csv
+player_id,ttr,date
+player-001,1203,2026-10-02
+```
+
+The current rating is an explicit reference, not inferred from the last
+pre-event value. Optional fixed-K chain checks can be enabled by adding
+"--k", "16" to player-analysis args only when that assumption is appropriate.
+Maximum 32 players, 200 singles per player; the skill rejects invalid input.
+
+## Run
+
+```sh
+cli-agent-flow validate flow.toml
+cli-agent-flow run flow.toml
+```
+
+The inventory is refreshed on each run. Each individual checkpoint path
+includes a fingerprint of that history, the shared ratings CSV, installed
+skill code, runtime policy and native script declarations in the flow.
+Unchanged individuals can resume; changing a history creates a new output
+only for that player, changing the shared ratings file invalidates all.
+Old content-addressed checkpoints are retained; remove obsolete results
+manually when no longer needed. Team comparison and report always refresh.
+
+Outputs: results/inventory.json (metadata only), results/players/*.json,
+results/comparison.json and results/report.md. The deterministic pairwise
+comparison uses exact conditional logistic win-count tests and Holm
+correction; pointwise intervals are not simultaneous. The data may not
+support a statistically identifiable ordering. Official team registration
+rules are separate. A missing or invalid data file stops the relevant step.
+The sandbox operates offline by default even if the installed skill has
+a network grant; the report should not make tool calls or external queries.
