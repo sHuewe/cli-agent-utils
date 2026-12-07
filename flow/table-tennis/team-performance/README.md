@@ -52,6 +52,28 @@ player_id,ttr,date
 player-001,1203,2026-10-02
 ```
 
+### Convert a full player history HTML page
+
+Select the intended season in the TTR history page, expand **all** encounters
+so the individual results and opponent ratings are present, and copy the
+complete rendered HTML document (including the TTR chart). A table fragment
+or a collapsed page is not sufficient. The converter reads the single
+player's chart metadata for their numeric ID and club, and the event TTR
+column for TTR_INITIAL (pre-event rating).
+
+```sh
+python -m pip install pandas beautifulsoup4
+python ../scripts/html_to_csv.py history.html .cli-agent/context/matches/season
+```
+
+The second argument is an output directory, created if necessary. The output
+filename is automatically derived from the chart's NU-prefixed player ID,
+e.g. 101.csv. Rerunning replaces that player's CSV. Multiple chart series,
+missing details, inconsistent event balances, ambiguous club matches and
+invalid ratings fail instead of generating partial data. No network access
+is required. Histories containing events for former clubs may need separate
+preparation; the converter uses the current profile club.
+
 ### Convert a saved player ranking HTML table
 
 The sibling script `../scripts/ttr_html_to_csv.py` extracts ratings from
@@ -67,8 +89,8 @@ python ../scripts/ttr_html_to_csv.py ranking.html current.csv --date 2026-10-02
 Pass the actual rating snapshot date; the HTML does not encode it.
 The converter uses the numeric suffix of each player's
 `click-tt-player-popup.trigger.<id>` attribute as player_id, independent of
-rank or profile URL type. Name each private match-history file with that
-exact ID, e.g. `101.csv`, not the displayed player name or rank.
+rank or profile URL type. The full-page match-history converter automatically uses this same numeric
+ID as its filename, e.g. `101.csv`.
 The additional player_name and club columns aid local identification and
 are ignored by the Flow's ratings reader. Keep the generated CSV private
 and place it at the configured ratings/current.csv path. No network
