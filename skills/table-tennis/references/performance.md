@@ -13,6 +13,9 @@ No official TTR is calculated or updated by these commands.
 
 ## CSV contract (one player per file)
 
+The canonical field/identity/transfer contract is in [context-contract.md](context-contract.md).
+The following summarizes the existing parser and its statistical use.
+
 UTF-8 (optional BOM), comma separator, unique case-sensitive headers.
 Required: Datum (ISO YYYY-MM-DD), TTR_Gegner and TTR_INITIAL (integer
 pre-event ratings 0..4000), Ergebnis (3:0, 3:1, 3:2, 0:3, 1:3, 2:3).
@@ -38,7 +41,7 @@ player_id,ttr,date
 player-001,1203,2026-10-02
 ```
 
-Direct context transfer (no raw CSV in LLM context). Both inline and resource
+Direct context transfer (no need to copy raw CSV into tool arguments). Both inline and resource
 mode ratings files support context_file inputs; use the actual configured
 labels for each club, not the illustrative labels below. Match the exact
 player_id to the history filename stem. The reference is optional; if no

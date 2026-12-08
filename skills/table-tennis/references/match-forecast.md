@@ -7,6 +7,7 @@ For a narrowly specified probability with fixed lineups and ratings, use the
 offline calculator directly. Use authorized installed scripts only, with
 skill="table-tennis", script="scripts/tt.py". Read commands.md for syntax
 and performance.md for statistical interpretation if not already available.
+The canonical CSV and identity contract is in [context-contract.md](context-contract.md).
 
 ## 1. Identify and use available context first
 

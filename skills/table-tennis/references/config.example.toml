@@ -31,14 +31,15 @@ season = "26--27"
 
 # Optional named UTF-8 data files; names are relative to the dedicated
 # workspace/.cli-agent/context directory, then the global cli-agent/context.
-# The agent receives content and optional description at activation.
+# Inline files expose content at activation; resource files expose metadata.
+# Both support direct context_file sandbox inputs. See context-contract.md.
 # [skills.context_files.table-tennis]
 # own_ratings = "ttrvalues/own.csv"
 # [skills.context_files.table-tennis.opponent_ratings]
 # path = "ttrvalues/opponent.csv"
 # description = "Current TTR ratings (not Q-TTR); see date column."
-# Suggested CSV columns: player,ttr,date (ISO date; use qttr instead of ttr
-# for published Q-TTR). Do not mix rating types without identifying each row.
+# Canonical current TTR CSV: player_id,ttr,date,player_name,club.
+# First three fields required; name/club recommended. Keep Q-TTR distinct.
 
 # Named on-demand resource and opt-in nonrecursive collection. Actual values
 # stay in the user's private context directory, not the repository.
@@ -49,7 +50,7 @@ season = "26--27"
 # [skills.context_collections.table-tennis.histories]
 # directory = "matches/season"
 # extensions = [".csv"]
-# description = "One rated singles CSV per player_id"
+# description = "Rated singles CSV per player_id: Datum,Mannschaft,Spieler,TTR_Gegner,Ergebnis,TTR_INITIAL"
 
 
 # Example: separate current ratings and singles histories for two clubs.
