@@ -1,19 +1,75 @@
-# Offline calculators and rating semantics
+# Offline-Rechner und Ratingsemantik
 
-## Script calls
+## Skriptaufrufe
 
-Every agent__execute_skill_script call for this skill must use skill="table-tennis" and script="scripts/tt.py" (path relative to the skill root, including scripts/). Never use script="tt.py" or an absolute path. This applies to every command including offline performance, simulation and TTR functions, and to parallel calls. Always read references/commands.md before the first script call if its exact syntax is not already known. The args array starts with the subcommand, e.g. ["next-matches", "--team-id", "314159", "--season", "26--27"]. Only the optional global --output PATH precedes the subcommand. Use stdout by default for small lookups (club-teams, next-matches, team-schedule); do not use --output unless an artifact is needed or output is too large. A sandbox artifact is not a skill resource. Reuse an existing artifact as an explicit sandbox input, not via read_skill_resource or repeated retrieval. Never call match-report with a placeholder ID; do not guess home/away, rank or missing fields. If an endpoint returns an unexpected schema, disclose unavailable information rather than repeatedly guessing arguments or switching to unrelated requests.
+Jeder agent__execute_skill_script-Aufruf dieses Skills verwendet
+skill="table-tennis" und script="scripts/tt.py" (relativ zum Skill-Root,
+einschließlich scripts/). Nie script="tt.py" oder absolute Pfade. Dies
+gilt für alle Kommandos, auch Performance-, Simulations- und TTR-Rechner,
+sowie parallele Aufrufe. Vor erstem Aufruf bei unbekannter exakter Syntax
+references/commands.md lesen. args beginnt mit dem Unterkommando, z.B.
+["next-matches", "--team-id", "314159", "--season", "26--27"].
+Nur das optionale globale --output PATH steht davor. Für kleine
+Abfragen (club-teams, next-matches, team-schedule) standardmäßig stdout;
+--output nur bei benötigtem Artefakt oder zu großer Ausgabe. Sandbox-Artefakt
+ist keine Skill-Resource. Vorhandenes Artefakt als explizite Sandbox-Eingabe
+wiederverwenden, nicht über read_skill_resource oder erneuten Abruf.
+match-report niemals mit Platzhalter-ID aufrufen; Heim/Auswärts, Rang
+oder fehlende Felder nicht raten. Bei unerwartetem Endpunkt-Schema
+fehlende Information offenlegen statt wiederholt Argumente zu raten
+oder auf sachfremde Anfragen auszuweichen.
 
-## Rating semantics (mandatory)
+## Ratingsemantik (verbindlich)
 
-Ratings retrieved by these anonymous data scripts from published rosters or ranking snapshots are **Q-TTR (QTTR)**, not daily current TTR. Current TTR can differ substantially from Q-TTR. Do not label retrieved ratings as current TTR, even if an API field is named ttr without a verified rating type. The current daily TTR endpoint is not supported. If the user supplies current TTR values for themselves or an opponent, including through configured context files, use those directly and never replace them with a retrieved Q-TTR. If dates, identity or rating type are unclear, qualify the result or ask only for the missing information. For a TTR calculation with all required ratings already available, call only the offline calculator; do not make HTTP requests to confirm or enrich those ratings. Retrieve only missing opponent ratings when needed. Preserve the rating type and date/half of each value. When Q-TTR or a mixture of TTR and Q-TTR is used, explicitly label calculated changes and probabilities as estimates and select qttr or estimate respectively. Distinguish calculator outputs based on caller-supplied values from ratings retrieved from myTT.
+Über anonyme Skripte aus veröffentlichten Meldungen oder Ranglistenständen
+abgerufene Werte sind **Q-TTR (QTTR)**, nicht aktueller Tages-TTR.
+Aktueller TTR kann deutlich abweichen. Abgerufene Werte nicht als aktuellen
+TTR bezeichnen, auch wenn ein API-Feld ohne verifizierten Typ ttr heißt.
+Der Tages-TTR-Endpunkt wird nicht unterstützt. Vom Nutzer bereitgestellte
+aktuelle TTR-Werte eigener oder gegnerischer Spieler (auch in konfigurierten
+Context-Dateien) direkt verwenden, nie durch abgerufenen Q-TTR ersetzen.
+Bei unklarem Datum, Identität oder Ratingtyp Ergebnis qualifizieren oder
+nur fehlende Angaben erfragen. Sind alle benötigten Ratings vorhanden,
+nur Offline-Rechner nutzen, keine HTTP-Anfragen zur Bestätigung oder
+Anreicherung. Nur fehlende Gegnerwerte ermitteln. Typ und Datum/Halbserie
+jedes Werts erhalten. Bei Q-TTR oder gemischten TTR/Q-TTR Änderungen und
+Wahrscheinlichkeiten ausdrücklich als Schätzungen kennzeichnen und
+qttr bzw. estimate wählen. Rechnerergebnisse aus bereitgestellten Werten
+von myTT-abgerufenen Ratings unterscheiden.
 
 ## TTR
 
-Use ttr-calculate for one completed event and ttr-scenarios for prospective outcomes. All rated singles in one event use the ratings before that event; don't round individual changes or include doubles/unrated walkovers. Supply K (default 16 for established adults; confirm if unsure) and rating kind. If ratings are Q-TTR, results are estimates. Scenario probabilities assume independent singles. Do not claim daily rating/history, login or premium access.
+ttr-calculate für ein beendetes Ereignis, ttr-scenarios für zukünftige
+Ergebnisse. Alle gewerteten Einzel eines Ereignisses nutzen die Ratings
+vor dem Ereignis; Einzeländerungen nicht runden, keine Doppel oder
+ungewerteten kampflosen Spiele einbeziehen. K (Standard 16 bei etablierten
+Erwachsenen; bei Unsicherheit bestätigen) und Ratingtyp angeben. Bei Q-TTR
+sind Ergebnisse Schätzungen. Szenariowahrscheinlichkeiten setzen
+unabhängige Einzel voraus. Keinen Zugriff auf Tages-TTR/-Historie,
+Login oder Premium-Zugriff behaupten.
 
-## Win probabilities and team forecasts
+## Einzelwahrscheinlichkeit und Mannschaftsprognose
 
-Use `win-probability` for two known ratings and `simulate-bundessystem` for a complete four-player team encounter. Both are offline, deterministic given inputs and seed. Reuse user-provided ratings; do not make HTTP requests when sufficient ratings are already available. Supply home and away ratings in the valid singles registration order of the selected players (positions 1–4), never sorted by TTR or tactical permutations. For scenario comparisons use exact conditional model probabilities rather than differences caused by Monte-Carlo sampling. Verify the match uses the full ten-game Bundessystem (two doubles, eight singles), not Werner-Scheffler or a match ending at the winning point.
+`win-probability` für zwei bekannte Ratings und `simulate-bundessystem`
+für eine vollständige Begegnung mit vier Spielern pro Mannschaft.
+Beides offline, deterministisch bei gleichen Eingaben und Seed.
+Bereitgestellte Ratings wiederverwenden; bei ausreichenden Werten
+keine HTTP-Anfragen. Heim- und Gast-Ratings in gültiger Einzelreihenfolge
+(Positionen 1–4) der ausgewählten Spieler übergeben, niemals nach TTR
+oder taktisch umsortieren. Für Szenarien exakte bedingte Modell-
+wahrscheinlichkeiten statt Monte-Carlo-Stichprobenunterschiede vergleichen.
+Vollständiges Bundessystem mit zehn Spielen (zwei Doppel, acht Einzel)
+prüfen, nicht Werner-Scheffler oder Abbruch am Siegpunkt.
 
-By default simulate 100 complete team matches with seed 0. Provide known doubles positions in D1, D2 order when available; otherwise the explicit assumption is 1+2 and 3+4 on both sides. Doubles probabilities are estimated from the arithmetic mean TTR of each pair, not official ratings; no form, chemistry or home advantage adjustments. All ten games are independent at fixed ratings. Report the most frequent simulated scores, their counts/probabilities, and overall home win/draw/away win. Include the exact conditional model probabilities (Poisson-binomial) to distinguish sampling noise from model assumptions; rank by simulation frequency or label the exact model ranking separately. Never present these as guaranteed or calibrated real-world probabilities. Use rating-kind ttr/qttr/estimate according to the actual input data.
+Standardmäßig 100 vollständige Begegnungen mit Seed 0 simulieren.
+Bekannte Doppelpositionen in D1-, D2-Reihenfolge angeben; sonst explizite
+Annahme 1+2 und 3+4 auf beiden Seiten. Doppelwahrscheinlichkeiten anhand
+arithmetischen Mittels der TTR des Paars, keine offiziellen Doppelratings;
+keine Form-, Synergie- oder Heimvorteilskorrektur. Alle zehn Spiele bei
+festen Ratings unabhängig. Häufigste simulierte Ergebnisse,
+Anzahlen/Wahrscheinlichkeiten und Heim-Sieg/Remis/Gast-Sieg angeben.
+Exakte bedingte Modellwahrscheinlichkeiten (Poisson-Binomial) ergänzen,
+um Stichprobenrauschen von Modellannahmen zu unterscheiden. Nach
+Simulationshäufigkeit sortieren oder exakte Rangfolge separat kennzeichnen.
+Keine garantierten oder kalibrierten realen Wahrscheinlichkeiten behaupten.
+rating-kind ttr/qttr/estimate entsprechend Eingabedaten.

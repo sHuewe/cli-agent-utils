@@ -1,29 +1,32 @@
-# Player performance analysis
+# Statistische Spielstärke- und Performance-Analyse
 
-All commands are deterministic, offline and use Python's standard library.
-For EVERY sandbox tool call use skill="table-tennis", script="scripts/tt.py"
-(not "tt.py"), and pass the command and flags as args. For matches-file
-inputs supply the JSON as an explicit named input and refer to it under /work/input.
+Alle Kommandos sind deterministisch, offline und verwenden die Python-
+Standardbibliothek. Bei JEDEM Sandbox-Aufruf skill="table-tennis" und
+script="scripts/tt.py" (nicht "tt.py") verwenden; Kommando und Optionen
+als args übergeben. Für matches-file JSON als explizite benannte Eingabe
+unter /work/input bereitstellen.
 
-Example tool arguments:
+Beispiel für Tool-Argumente:
 ```json
 {"skill":"table-tennis","script":"scripts/tt.py","args":["performance-analysis","--matches-file","/work/input/matches.json","--reference-ttr","1203","--rating-kind","ttr"],"inputs":[{"name":"matches.json","text":"[{\"date\":\"2026-09-10\",\"opponent_rating\":1250,\"won\":true,\"player_rating\":1200}]"}]}
 ```
-No official TTR is calculated or updated by these commands.
+Diese Kommandos berechnen oder aktualisieren keinen offiziellen TTR.
 
-## CSV contract (one player per file)
+## CSV-Vertrag (ein Spieler pro Datei)
 
-The canonical field/identity/transfer contract is in [context-contract.md](context-contract.md).
-The following summarizes the existing parser and its statistical use.
+Kanonischer Feld-, Identitäts- und Übergabevertrag:
+[context-contract.md](context-contract.md). Hier eine Zusammenfassung
+der Parseranforderungen und statistischen Verwendung.
 
-UTF-8 (optional BOM), comma separator, unique case-sensitive headers.
-Required: Datum (ISO YYYY-MM-DD), TTR_Gegner and TTR_INITIAL (integer
-pre-event ratings 0..4000), Ergebnis (3:0, 3:1, 3:2, 0:3, 1:3, 2:3).
-Optional Mannschaft (nonempty for league; blank for non-league) and Spieler
-(opponent display field, ignored for calculations); extra columns are ignored.
-Only completed rated singles; the data owner must exclude walkovers/doubles.
-Rows are stably sorted by date; preserve actual order within one day.
-Invalid rows fail with a line-specific error. Existing JSON input remains supported.
+UTF-8 (optional BOM), Komma, eindeutige exakte Spaltenüberschriften.
+Pflicht: Datum (ISO YYYY-MM-DD), TTR_Gegner und TTR_INITIAL (ganzzahlige
+TTR vor dem Ereignis 0..4000), Ergebnis (3:0, 3:1, 3:2, 0:3, 1:3, 2:3).
+Optional Mannschaft (gefüllt bei Ligaspielen, leer sonst) und Spieler
+(Anzeigename des Gegners, für Berechnung ignoriert); weitere Spalten
+werden ignoriert. Nur beendete gewertete Einzel; Datenbereitsteller
+muss kampflose Spiele/Doppel ausschließen. Stabile Sortierung nach Datum;
+tatsächliche Reihenfolge innerhalb eines Tages erhalten. Ungültige Zeilen
+führen zu zeilenbezogenen Fehlern. JSON-Eingaben bleiben unterstützt.
 
 ```csv
 Datum,Mannschaft,Spieler,TTR_Gegner,Ergebnis,TTR_INITIAL
@@ -31,69 +34,79 @@ Datum,Mannschaft,Spieler,TTR_Gegner,Ergebnis,TTR_INITIAL
 2026-10-01,league-opponent-001,opponent-002,1190,1:3,1200
 ```
 
-Current ratings are separate: UTF-8 CSV with unique exact player_id, ttr,
-date (ISO). Optional player_name and club are display metadata passed through
-individual and team results, not keys or model parameters. Each history filename in the team flow is player_id.csv;
-player_id uses ASCII letters, digits, underscores or hyphens, 1..64 characters.
+Aktuelle Ratings separat: UTF-8-CSV mit eindeutiger exakter player_id,
+ttr und date (ISO). Optionale player_name und club sind Anzeigemetadaten
+in Einzel- und Mannschaftsergebnissen, keine Schlüssel oder Modellparameter.
+Historien im Mannschafts-Flow heißen player_id.csv; player_id besteht
+aus 1..64 ASCII-Buchstaben, Ziffern, Unterstrichen oder Bindestrichen.
 
 ```csv
 player_id,ttr,date
 player-001,1203,2026-10-02
 ```
 
-Direct context transfer (no need to copy raw CSV into tool arguments). Both inline and resource
-mode ratings files support context_file inputs; use the actual configured
-labels for each club, not the illustrative labels below. Match the exact
-player_id to the history filename stem. The reference is optional; if no
-suitable current reference exists, omit --ratings-file/--reference-ttr.
-For integrated opponent forecasts see [match-forecast.md](match-forecast.md).
+Direkte Context-Übergabe (keine CSV-Zeilen in Tool-Argumente kopieren).
+Inline- und Resource-TTR-Dateien unterstützen context_file; tatsächliche
+konfigurierte Namen jedes Vereins statt der Beispiele verwenden.
+Exakte player_id dem Dateinamen ohne Endung zuordnen. Referenz optional:
+ohne geeignete aktuelle Referenz --ratings-file/--reference-ttr weglassen.
+Integrierte Gegnerprognose siehe [match-forecast.md](match-forecast.md).
 
 ```json
 {"skill":"table-tennis","script":"scripts/tt.py","args":["player-analysis","--matches-file","/work/input/matches.csv","--player-id","player-001","--ratings-file","/work/input/ratings.csv","--rating-kind","ttr"],"inputs":[{"name":"matches.csv","context_file":"histories/player-001.csv"},{"name":"ratings.csv","context_file":"current_ratings"}]}
 ```
 
-player-analysis returns all-singles and (when identifiable) league-only fits,
-68/80/90/95/99% exact intervals, Fisher information at finite fitted strength,
-historical and current baseline expectations separately, compact rolling
-windows (default 10 and 20, stride 5), and optional daily event-chain diagnostics
-with explicit --k. Too-short windows are reported as unavailable. One event per
-date and fixed K are assumptions; ambiguous same-day initial ratings are not
-silently chained. An unbounded estimate has null information at the estimate.
-Use --output /output/result.json before the subcommand for large output.
+player-analysis liefert Schätzungen für alle Einzel und (bei bekannter
+Zuordnung) nur Ligaspiele, exakte 68/80/90/95/99%-Intervalle, Fisher-
+Information am endlichen Schätzwert, getrennte Erwartungswerte für
+historische und aktuelle Referenzen, kompakte gleitende Fenster
+(Standard 10 und 20, Schrittweite 5) sowie optionale Diagnostik der
+täglichen Ereigniskette mit explizitem --k. Zu kurze Fenster werden als
+nicht verfügbar ausgewiesen. Ein Ereignis pro Datum und festes K sind
+Annahmen; mehrdeutige initiale Ratings desselben Tages werden nicht
+stillschweigend verkettet. Bei unbeschränktem Schätzwert ist die
+Information am Schätzwert null (JSON null, nicht numerisch null).
+Bei großen Ausgaben --output /output/result.json vor dem Unterkommando.
 
-team-compare accepts a JSON array of player-analysis outputs or the Flow foreach aggregate {"iterations":[{"id":"...","output":{...}}]}. It conditions on
-combined wins in each pair under the logistic model; the common strength
-nuisance parameter cancels. It computes the conditional MLE and exact
-equal-tailed interval for strength A minus B and a conservative two-sided test
-of zero difference. A null estimate/bound can be unbounded or unidentified
-(see estimate_status). Holm correction controls the pairwise family under the
-model; intervals are pointwise, not simultaneous. Independence, fixed
-opponent ratings, and constant latent strength are assumptions; shared
-head-to-head games or correlated histories can violate independence.
-Non-significance is not equivalence and never determines legal roster order.
+team-compare akzeptiert ein JSON-Array von player-analysis-Ergebnissen
+oder das Flow-foreach-Aggregat {"iterations":[{"id":"...","output":{...}}]}.
+Im logistischen Modell wird auf die gemeinsame Siegzahl des jeweiligen
+Paars bedingt; der gemeinsame Stärkenparameter als Störparameter fällt
+heraus. Berechnet werden der bedingte Maximum-Likelihood-Schätzwert,
+ein exaktes gleichseitiges Intervall für Stärke A minus B und ein
+konservativer zweiseitiger Test auf Differenz null. JSON null bei
+Schätzwert/Grenze kann unbeschränkt oder nicht identifizierbar bedeuten
+(siehe estimate_status). Holm-Korrektur kontrolliert die Familie der
+Paarvergleiche unter dem Modell; Intervalle sind punktweise, nicht simultan.
+Unabhängigkeit, feste Gegner-TTR und konstante latente Spielstärke sind
+Annahmen; direkte gemeinsame Begegnungen oder korrelierte Historien
+können die Unabhängigkeit verletzen. Nichtsignifikanz ist keine Äquivalenz
+und bestimmt niemals die gültige Meldereihenfolge.
 
-## Inputs and commands
+## Eingaben und Kommandos
 
-For aggregate data, supply one opponent rating per rated singles and the
-total number of wins. The TTR logistic model needs only that total to fit
-a constant-strength rating; it does not need the identity of the defeated
-opponents conditional on the supplied opponent ratings.
+Bei aggregierten Daten einen Gegner-TTR pro gewertetem Einzel und die
+Gesamtsiegzahl angeben. Zur Schätzung konstanter Spielstärke benötigt
+das logistische TTR-Modell bei gegebenen Gegner-TTR nur diese Siegzahl,
+nicht die Identität der besiegten Gegner.
 
 ```bash
 python scripts/tt.py performance-rating --opponents 1200 1250 1300 1350 --wins 3 --reference-ttr 1200 --rating-kind ttr
 python scripts/tt.py performance-analysis --opponents 1200 1250 1300 1350 --wins 3 --player 1200 --rating-kind ttr
 ```
 
-All commands accept `--confidence` (default 0.95, range 0.68..0.999),
-`--reference-ttr` (optional comparison rating), and `--rating-kind`
-(`ttr`, `qttr`, `estimate`; default estimate). Use ttr for actual TTR
-data, qttr for Q-TTR-based estimates and estimate for mixed/approximate
-ratings. Ratings supplied by the caller must be integer values 0..4000;
-the fitted continuous performance value is not restricted to that range.
+Die Performance-Kommandos performance-rating, performance-analysis und
+performance-history akzeptieren `--confidence` (Standard 0.95, Bereich
+0.68..0.999), `--reference-ttr` (optionales Vergleichsrating) und
+`--rating-kind` (`ttr`, `qttr`, `estimate`; Standard estimate).
+ttr für echte TTR, qttr für Q-TTR-basierte Schätzungen, estimate für
+gemischte/approximative Ratings. Eingaberatings müssen ganzzahlig 0..4000
+sein; der kontinuierliche Performance-Schätzwert ist nicht auf diesen
+Bereich beschränkt.
 
-Alternatively pass `--matches-file /work/input/matches.json` in place of
-`--opponents` and `--wins` (required for history). Provide an explicit
-sandbox input file, with an array of singles in oldest-first order:
+Alternativ `--matches-file /work/input/matches.json` statt
+`--opponents` und `--wins` (für history erforderlich). Explizite
+Sandbox-Eingabedatei mit chronologisch aufsteigendem Array:
 
 ```json
 [
@@ -103,124 +116,134 @@ sandbox input file, with an array of singles in oldest-first order:
 ]
 ```
 
-Only `opponent_rating` and boolean `won` are mandatory. Optional dates
-must be ISO YYYY-MM-DD, nondecreasing, and supplied for every row or none.
-Preserve actual order for multiple matches on the same day. Optional
-`player_rating` is the own pre-event rating and must be present for every
-row or none. Use the same own pre-event rating for all singles of a rated
-event. Exclude doubles, unrated walkovers and incomplete records; report
-coverage limitations. Do not fabricate ratings. At most 200 singles and
-128,000 bytes of JSON input are accepted.
+Nur `opponent_rating` und boolesches `won` sind Pflicht. Optionale Daten
+müssen ISO YYYY-MM-DD, nicht fallend und entweder in allen oder keiner
+Zeile vorhanden sein. Tatsächliche Reihenfolge am selben Tag erhalten.
+Optionales `player_rating` bezeichnet eigenen TTR vor dem Ereignis und
+muss in allen oder keiner Zeile vorkommen. Für alle gewerteten Einzel
+eines Ereignisses denselben eigenen initialen TTR verwenden. Doppel,
+ungewertete kampflose Spiele und unvollständige Einträge ausschließen;
+Abdeckung benennen. Keine Ratings erfinden. Maximal 200 Einzel und
+128.000 Bytes JSON-Eingabe.
 
-For analysis, supply either `--player` (a fixed reference baseline for
-expected wins) or per-row own ratings, never both. With a fixed baseline,
-the performance gap is relative to that baseline unless `--reference-ttr`
-explicitly overrides it. With historical baselines the current reference
-is optional and independent of the expectation calculation.
+Für analysis entweder `--player` (feste Referenz für erwartete Siege)
+oder zeilenweise eigene Ratings, nie beides. Bei fester Basis bezieht
+sich die Performance-Differenz auf diese, außer `--reference-ttr`
+überschreibt sie explizit. Bei historischen Baselines ist die aktuelle
+Referenz optional und unabhängig von der Erwartungsrechnung.
 
 ```bash
 python scripts/tt.py --output /output/history.json performance-history --matches-file /work/input/matches.json --window 20 --stride 1 --reference-ttr 1200 --rating-kind ttr
 ```
 
-History requires at least one full window (default 20, min 2, max 100).
-Stride defaults to one singles (1..window); the final full window is always
-included. Each window contains the same performance estimate and interval
-and, when own ratings are supplied, the expectation and test statistics.
-With historical own ratings the window's reference is the last pre-match
-own rating, not a post-event rating. An optional current reference is
-compared separately with the latest window. With no per-row ratings a fixed
-`--player` provides the expectation baseline; `--reference-ttr` provides
-the comparison reference. Without either, only fitted performance is returned.
-For large histories use the global --output option before the command.
+history benötigt mindestens ein vollständiges Fenster (Standard 20,
+min 2, max 100). Schrittweite standardmäßig ein Einzel (1..window);
+das letzte vollständige Fenster ist immer enthalten. Jedes Fenster
+enthält dieselbe Art von Performance-Schätzwert und Intervall sowie
+bei vorhandenen eigenen Ratings Erwartung und Teststatistiken.
+Bei historischen eigenen Ratings ist die Fensterreferenz der letzte
+eigene TTR vor dem Spiel, kein TTR nach dem Ereignis. Eine optionale
+aktuelle Referenz wird separat mit dem letzten Fenster verglichen.
+Ohne zeilenweise Ratings liefert ein fester `--player` die Erwartungs-
+basis; `--reference-ttr` die Vergleichsreferenz. Ohne beides nur
+geschätzte Performance. Bei großen Historien globales --output vor
+dem Kommando verwenden.
 
-## Statistical interpretation
+## Statistische Interpretation
 
-For each opponent rating r_i and hypothetical constant player strength R,
-the win probability is p_i(R) = 1/(1+10^((r_i-R)/150)). The maximum-likelihood
-estimate satisfies sum(p_i(R)) = observed wins. If every singles is won
-or lost there is no finite maximum-likelihood estimate: the JSON value is
-null with estimate_status positive_infinity or negative_infinity.
-No artificial caps or pseudo-wins are introduced.
+Für jeden Gegner-TTR r_i und hypothetische konstante Spielstärke R
+lautet die Siegchance p_i(R) = 1/(1+10^((r_i-R)/150)). Der Maximum-
+Likelihood-Schätzwert erfüllt sum(p_i(R)) = beobachtete Siege.
+Bei ausschließlich Siegen oder Niederlagen existiert kein endlicher
+Maximum-Likelihood-Schätzwert: JSON null mit estimate_status
+positive_infinity oder negative_infinity. Keine künstliche Begrenzung
+oder Pseudosiege.
 
-The confidence interval is found by inverting exact inclusive
-Poisson-binomial win-count tails at (1-confidence)/2. A null lower or upper
-limit means negative or positive infinity, respectively. The discrete
-equal-tailed interval is conservative under the fixed-rating independent
-Bernoulli model. Report both bounds and sample size; a wide interval is
-important information, not a defect.
+Das Konfidenzintervall entsteht durch Inversion exakter inklusiver
+Poisson-Binomial-Randwahrscheinlichkeiten der Siegzahl bei
+(1-confidence)/2. JSON null für Unter-/Obergrenze bedeutet minus bzw.
+plus unendlich. Das diskrete gleichseitige Intervall ist im Modell
+fester Ratings und unabhängiger Bernoulli-Spiele konservativ.
+Beide Grenzen und Stichprobengröße angeben; ein breites Intervall
+ist wichtige Information, kein Fehler.
 
-For performance-analysis the expected wins are sum(p_i), variance is
-sum(p_i*(1-p_i)), and the standard deviation is the square root of that
-variance. Each probability uses the supplied baseline (fixed or pre-event
-player rating). The inclusive probability of at least the observed wins
-is the one-sided overperformance p-value; at most is the corresponding
-underperformance value. The conservative two-sided p-value is twice the
-smaller inclusive tail, capped at one. Exact tails are computed by
-convolution, not a normal approximation or random simulation. The
-standardized residual is descriptive, not a normal-test p-value.
+Bei performance-analysis sind erwartete Siege sum(p_i), Varianz
+sum(p_i*(1-p_i)) und Standardabweichung die Wurzel der Varianz.
+Jede Wahrscheinlichkeit verwendet die bereitgestellte Basis (festes
+Rating oder eigener TTR vor dem Ereignis). Die inklusive Wahrscheinlichkeit
+mindestens der beobachteten Siege ist der einseitige p-Wert für
+Überperformance; höchstens die beobachteten Siege entsprechend für
+Unterperformance. Der konservative zweiseitige p-Wert ist das Doppelte
+der kleineren inklusiven Randwahrscheinlichkeit, begrenzt auf eins.
+Exakte Randwahrscheinlichkeiten durch Faltung, keine Normalapproximation
+oder Zufallssimulation. Das standardisierte Residuum ist deskriptiv,
+kein p-Wert eines Normaltests.
 
-These calculations condition on fixed known ratings and independent singles.
-They do not account for opponent rating error, changing skill, selection of
-matches, correlated results, or the fact that updated historical baselines
-may depend on earlier results. Historical/current Q-TTR snapshots are not
-verified historical TTR. Consequently tests with adaptive historical
-baselines are conditional model diagnostics, not calibrated longitudinal
-tests. Overlapping rolling windows are dependent; their intervals and tests
-are pointwise, not simultaneous or adjusted for multiple comparisons.
-Performance estimates are not official TTR, evidence of causation, or
-guaranteed future ratings.
+Die Rechnungen bedingen auf feste bekannte Ratings und unabhängige
+Einzel. Fehler der Gegner-TTR, wechselnde Spielstärke, Spielauswahl,
+korrelierte Ergebnisse oder Abhängigkeit aktualisierter historischer
+Baselines von früheren Ergebnissen werden nicht berücksichtigt.
+Historische/aktuelle Q-TTR-Stände sind keine verifizierten historischen
+TTR. Tests adaptiver historischer Baselines sind deshalb bedingte
+Modelldiagnostik, keine kalibrierten Längsschnitttests. Überlappende
+gleitende Fenster sind abhängig; ihre Intervalle und Tests sind punktweise,
+nicht simultan oder für multiple Vergleiche korrigiert.
+Performance-Schätzungen sind weder offizieller TTR, Kausalitätsnachweis
+noch garantierter zukünftiger TTR.
 
+## Interpretation von Einzel- und Mannschaftsergebnissen
 
-## Interpreting individual and team results
+Verifizierte deterministische Ergebnisse als Evidenzbasis verwenden;
+fehlende Statistiken nicht aus Spieler-IDs ableiten, Identitäten oder
+Vereinszugehörigkeit nicht erfinden. Stichprobengröße, Performance-TTR
+und Intervall, Referenz-TTR/Datum sowie Differenz angeben. Historische
+Kalibrierung (tatsächliche vs. erwartete Siege beim jeweiligen initialen
+TTR) von Vergleich mit aktuellem TTR (feste Basis und geschätzte konstante
+Stärke) trennen. Tatsächliche p-Werte und Konfidenzniveaus verwenden;
+Nichtverwerfen belegt weder Gleichwertigkeit noch korrekte Kalibrierung.
 
-Use the verified deterministic result as the evidence base; do not infer missing
-statistics from player IDs or invent identities or club affiliations. Report
-sample size, performance TTR and interval, reference TTR/date, and difference
-to that reference. Keep historical calibration (actual versus expected wins
-at each pre-event rating) distinct from comparison with the current TTR
-(fixed baseline and fitted constant strength). Use the actual p-values and
-confidence levels; a failure to reject is not proof of equivalence or of
-correct calibration.
+Fisher-Information und equivalent_equal_strength_matches am endlichen
+geschätzten Leistungsniveau interpretieren: Ein Einzel gegen einen
+gleichwertigen Gegner liefert mehr Information als ein nahezu
+vorherbestimmtes Spiel. Die effektive Anzahl ist keine zusätzliche
+Stichprobe oder unabhängige Beobachtung. Fehlender Schätzwert bzw.
+Informationswert bedeutet nicht null. Erste und letzte gleitende Fenster
+mit Intervall und Abdeckung erklären; keine signifikante Verbesserung
+oder Verschlechterung allein aus Punktschätzungen oder überlappenden
+Fenstern ableiten. Bei fehlendem Fenster unzureichende Spielzahl angeben.
 
-Interpret Fisher information and equivalent_equal_strength_matches at the
-finite fitted strength: a match against a comparable opponent supplies more
-information than a nearly predetermined match. The effective count is not
-an additional sample or an independent observation. A missing fitted strength
-or information value is not zero. Explain first/latest rolling windows with
-their interval and coverage; do not infer significant improvement or decline
-from point estimates or overlapping windows alone. If a window is unavailable,
-state that there are insufficient matches.
+Für team-compare direkte bedingte Differenz A minus B, punktweises
+Intervall und Holm-korrigierten p-Wert/Signifikanz der berichteten
+Vergleichsfamilie verwenden. Keine Rangfolge aus Überlappung einzelner
+Intervalle ableiten oder unklare Differenzen als null behandeln.
+Vorzeichen der geschätzten Differenz von statistisch gestützter
+Rangfolge unterscheiden. estimate_status für unbeschränkte oder nicht
+identifizierbare Differenzen verwenden; keine endlichen Werte erfinden.
+Teilmenge, Ratingtyp und Annahmen angeben (konstante latente Spielstärke,
+feste Gegner-TTR, Unabhängigkeit; mögliche korrelierte Historien und
+wiederholte direkte Begegnungen). Spielberechtigung und offizielle
+Meldereihenfolge bleiben getrennt von Performance; keine Umstellung
+entgegen der gültigen Meldung empfehlen.
 
-For team-compare, use the direct conditional difference A minus B, its
-pointwise interval, and the Holm-adjusted p-value/significance across the
-reported family of pairs. Do not rank players by individual interval overlap
-or infer that inconclusive differences are zero. Distinguish the sign of the
-estimated difference from statistically supported ordering. Use estimate_status
-to explain unbounded or unidentified differences; never fabricate finite
-values. State the subset and rating kind and the assumptions (constant latent
-strength, fixed opponent ratings, independence; possible correlated histories
-and repeated head-to-head observations). Official lineup eligibility and
-registered order remain separate from statistical performance; do not
-recommend reordering contrary to the applicable registration.
-
-
-## Deterministic Markdown report
+## Deterministischer Markdown-Bericht
 
 ```bash
 python scripts/tt.py --output /output/tables.md performance-report --comparison-file /work/input/comparison.json
 python scripts/tt.py --output /output/report.md assemble-report --tables-file /work/input/tables.md --interpretation-file /work/input/interpretation.md
 ```
 
-The first command accepts the complete team-compare JSON result (or its data
-object) and emits UTF-8 Markdown rather than the usual JSON envelope. It renders
-names with ID fallback and collision disambiguation, exact analyzed dates (all
-singles), rating snapshot dates, record and win rate, performance and intervals,
-effective equal-strength matches, separate historical/current expectation
-diagnostics, all requested first/latest window endpoints including unavailable
-windows, and all pairwise estimates and raw/Holm-adjusted p-values. Values are
-rounded for display only; significance uses the original unrounded statistics.
-Unbounded and unidentified estimates are distinct from missing data. No ranking
-by point estimates establishes a statistically proven order. The second command
-appends a nonempty narrative to the tables without regenerating the numerical
-content. Both are offline, require only Python's standard library, and write
-Markdown when --output is supplied. No trend test is performed.
+Das erste Kommando akzeptiert das vollständige team-compare-JSON-Ergebnis
+(oder dessen data-Objekt) und liefert UTF-8-Markdown statt der üblichen
+JSON-Hülle. Es rendert Namen mit ID-Rückfall und Unterscheidung bei
+Namensgleichheit, exakte analysierte Daten (alle Einzel), Stichtage der
+Ratings, Bilanz/Siegquote, Performance und Intervalle, äquivalente
+gleichstarke Einzel, getrennte historische/aktuelle Erwartungsdiagnostik,
+erste/letzte Endpunkte aller angefragten Fenster einschließlich
+nicht verfügbarer Fenster sowie alle Paar-Schätzungen und rohen/
+Holm-korrigierten p-Werte. Rundung nur für Darstellung; Signifikanz
+nutzt ungerundete Statistiken. Unbeschränkte und nicht identifizierbare
+Schätzungen von fehlenden Daten unterscheiden. Keine Rangfolge von
+Punktschätzungen begründet eine statistisch bewiesene Reihenfolge.
+Das zweite Kommando hängt eine nichtleere Interpretation an, ohne
+Zahlen neu zu erzeugen. Beide offline, nur Python-Standardbibliothek,
+Markdown bei --output. Kein Trendtest.

@@ -1,157 +1,170 @@
-# Integrated opponent analysis and match forecast
+# Integrierte Gegneranalyse und Mannschaftsprognose
 
-Use this workflow for a request to analyze an upcoming opponent and predict a
-team result, even if the user does not separately ask for lineup history,
-individual performance or key matches. Scale the depth to the request.
-For a narrowly specified probability with fixed lineups and ratings, use the
-offline calculator directly. Use authorized installed scripts only, with
-skill="table-tennis", script="scripts/tt.py". Read commands.md for syntax
-and performance.md for statistical interpretation if not already available.
-The canonical CSV and identity contract is in [context-contract.md](context-contract.md).
+Diesen Workflow bei Analyse eines kommenden Gegners und Prognose des
+Mannschaftsergebnisses anwenden, auch ohne gesonderte Nachfrage nach
+Aufstellungshistorie, individueller Performance oder Schlüsselspielen.
+Tiefe an die Anfrage anpassen. Für eine reine Wahrscheinlichkeitsrechnung
+mit festen Aufstellungen/Ratings direkt den Offline-Rechner verwenden.
+Nur autorisierte installierte Skripte mit skill="table-tennis",
+script="scripts/tt.py". commands.md für Syntax, performance.md für
+statistische Interpretation lesen, falls nicht bereits verfügbar.
+Kanonischer CSV- und Identitätsvertrag: [context-contract.md](context-contract.md).
 
-## 1. Identify and use available context first
+## 1. Vorhandenen Context zuerst identifizieren und nutzen
 
-- Inspect active skill configuration, inline context files, on-demand context
-  catalog and any previously verified results. Resolve both teams' identities
-  and available rating/history resources before starting new rating queries.
-  The default team is a fallback, not proof of the requested fixture.
-- Ranking CSVs have player_id,ttr,date and optionally player_name,club.
-  Read an on-demand ranking file once when needed for identity matching.
-  Join each relevant player to the exact history filename stem (player_id).
-  API IDs must be verified to be in the same identity namespace; do not
-  silently substitute a rank or an unrelated ID. Collection labels are arbitrary.
-- History CSVs contain rated singles, including opponent rating, outcome and
-  the owner's pre-event rating. They can span multiple teams and tournaments.
-  The Spieler column names the opponent; Mannschaft is the opposing team,
-  not the owner's team or singles position. Do not infer the owner's lineup
-  from these files alone. Use match reports to establish actual team/position.
-- Prefer current dated TTR provided by the user or configured context on
-  **both sides**. Preserve its date and provenance. Do not replace it with a
-  published Q-TTR, last pre-event TTR or a reconstructed rating merely because
-  the latter is available. Query only missing information. If only a Q-TTR is
-  known, mark it as a dated snapshot and the comparison as approximate.
+- Aktive Skill-Konfiguration, Inline-Context-Dateien, Resource-Katalog
+  und verifizierte frühere Ergebnisse prüfen. Identitäten und verfügbare
+  TTR-/Historienressourcen beider Mannschaften vor neuen Ratingabfragen
+  auflösen. default_team ist ein Rückfallwert, kein Beleg der Begegnung.
+- Ranglisten-CSV enthält player_id,ttr,date sowie optional player_name,club.
+  Resource-Rangliste bei notwendiger Identitätszuordnung einmal lesen.
+  Relevante Spieler über exakten Dateinamen ohne Endung (player_id)
+  ihrer Historie zuordnen. API-IDs müssen nachweislich im selben
+  ID-Namensraum liegen; keine Meldeposition oder fremde ID einsetzen.
+  Collection-Namen sind frei konfigurierbar.
+- Historien enthalten gewertete Einzel mit Gegner-TTR, Ergebnis und
+  eigenem TTR vor dem Ereignis. Sie können mehrere Mannschaften und
+  Turniere umfassen. Spieler bezeichnet den Gegner, Mannschaft die
+  gegnerische Mannschaft, nicht die eigene Mannschaft oder Einzelposition.
+  Eigene Aufstellung daraus nicht allein ableiten; Spielberichte zur
+  Feststellung tatsächlicher Mannschaft/Position nutzen.
+- Datierten aktuellen TTR aus Nutzerangaben oder Context für **beide
+  Seiten** bevorzugen. Datum und Herkunft erhalten. Nicht durch
+  veröffentlichten Q-TTR, letzten initialen TTR oder rekonstruierten
+  Wert ersetzen, nur weil dieser verfügbar ist. Nur Fehlendes abfragen.
+  Ist nur Q-TTR bekannt, als datierten Stand und Vergleich als
+  Approximation kennzeichnen.
 
-## 2. Establish realistic lineups
+## 2. Realistische Aufstellungen ermitteln
 
-Resolve the actual fixture, season, half, group, home/away and match system;
-respect the stated own lineup and verify the applicable registration order.
-Use team-analysis (recent reports, at most five per call), reusing existing
-verified reports/results whenever possible. Its likely_players are an
-attendance ranking, not a confirmed or ordered lineup. If available, inspect
-the actual joint singles lineups and positions in a bounded recent sample,
-rather than selecting only the first registered players or highest marginal
-appearance counts. Distinguish singles appearances from doubles-only ones.
-Report coverage and contradictions; do not treat missing reports as absences.
-Use team-players/team-roster for necessary registration data; a substitute
-outside the team pool may require verification of the applicable order.
-Consider competing fixtures only if relevant. If the registration order is
-unverified, label the scenario conditional rather than claiming legality.
-Do not enumerate arbitrary permutations or invent availability probabilities.
-If the opponent is uncertain, select a historically supported central
-candidate and a small number of plausible alternatives; a full-strength
-roster can be a labelled stress test, not the default prediction without
-support. A user-confirmed lineup takes precedence over historical patterns.
+Tatsächliche Begegnung, Saison, Halbserie, Gruppe, Heim/Auswärts und
+Spielsystem bestimmen. Genannte eigene Aufstellung beachten und
+maßgebliche Meldereihenfolge prüfen. team-analysis (jüngere Berichte,
+höchstens fünf pro Aufruf) verwenden; vorhandene verifizierte Berichte
+und Ergebnisse wiederverwenden. likely_players ist eine Einsatzrangfolge,
+keine bestätigte oder positionsrichtige Aufstellung. Soweit verfügbar
+tatsächliche gemeinsame Einzelaufstellungen und Positionen einer
+begrenzten jüngeren Stichprobe betrachten, statt erste gemeldete
+Spieler oder höchste individuelle Einsatzanzahlen zu wählen. Einzel-
+und reine Doppelteilnahmen unterscheiden. Abdeckung und Widersprüche
+benennen; fehlende Berichte nicht als Abwesenheit interpretieren.
+team-players/team-roster für notwendige Meldedaten; bei Ersatzspielern
+außerhalb des Kaders maßgebliche Reihenfolge ggf. zusätzlich prüfen.
+Konkurrierende Begegnungen nur bei Relevanz betrachten. Bei unbestätigter
+Meldereihenfolge Szenario als bedingt kennzeichnen, keine Regelkonformität
+behaupten. Keine beliebigen Permutationen oder Verfügbarkeitswahrscheinlichkeiten
+erfinden. Bei unsicherem Gegner eine historisch gestützte Hauptvariante
+und wenige plausible Alternativen auswählen; volle nominelle Besetzung
+kann ein gekennzeichneter Stresstest sein, nicht ohne Beleg Standardprognose.
+Bestätigte Nutzeraufstellung hat Vorrang vor historischen Mustern.
 
-When useful, include league results, table position and actual doubles
-history (reuse bounded reports or doubles-analysis). Interpret home/away
-results from the correct team perspective. Do not issue speculative API
-retries or exceed provider access limits. If live data are unavailable,
-use supplied data for explicitly conditional forecasts and state the gap.
+Wenn sinnvoll Ligabilanz, Tabellenplatz und tatsächliche Doppelhistorie
+einbeziehen (begrenzte Berichte wiederverwenden oder doubles-analysis).
+Heim-/Auswärtsergebnisse aus der richtigen Mannschaftsperspektive
+interpretieren. Keine spekulativen API-Wiederholungen oder Überschreitung
+von Zugriffslimits. Bei fehlenden Live-Daten bereitgestellte Daten für
+ausdrücklich bedingte Prognosen nutzen und Lücke benennen.
 
-## 3. Analyze player performance using the registered files
+## 3. Spielerperformance aus registrierten Dateien analysieren
 
-For relevant players of the fixed own lineup and plausible opponent lineups,
-prefer player-analysis when a matching history is available. Use a single
-analysis per unique player, reuse the results across scenarios and follow-ups.
-Do not manually count or transcribe every CSV row, call ttr-calculate for
-each past event, or fetch histories already registered in the context. The
-script calculates season estimates, uncertainty, expectation diagnostics,
-effective sample size and rolling windows. Do not require team-compare
-unless the question also needs formal pairwise inference.
+Für relevante Spieler der festen eigenen und plausiblen gegnerischen
+Aufstellungen bei passender Historie player-analysis bevorzugen. Eine
+Analyse pro eindeutigem Spieler, Ergebnisse über Szenarien und Rückfragen
+wiederverwenden. Nicht jede CSV-Zeile manuell zählen/übertragen,
+ttr-calculate für jedes vergangene Ereignis aufrufen oder bereits
+registrierte Historien abrufen. Das Skript berechnet Saison-Schätzungen,
+Unsicherheit, Erwartungsdiagnostik, effektive Stichprobengröße und
+gleitende Fenster. team-compare nur bei zusätzlich benötigten formalen
+Paarvergleichen.
 
-Example (all names and labels are illustrative; replace them with actual
-registered labels; either inline or resource mode works for ratings):
+Beispiel (Namen sind Platzhalter; tatsächliche registrierte Namen
+verwenden; TTR-Datei darf inline oder resource sein):
 
 ```json
 {"skill":"table-tennis","script":"scripts/tt.py","args":["player-analysis","--matches-file","/work/input/matches.csv","--player-id","player-001","--ratings-file","/work/input/ratings.csv","--windows","10","20","--rating-kind","ttr"],"inputs":[{"name":"matches.csv","context_file":"histories_opponent/player-001.csv"},{"name":"ratings.csv","context_file":"current_ratings_opponent"}]}
 ```
 
-If only a suitable explicit reference rating is available, use
---reference-ttr and optionally --reference-date instead of --ratings-file.
-The reference date, if supplied, must not precede the last recorded match;
-a historic Q-TTR snapshot cannot be presented as a current comparison.
-Without a suitable reference, omit both reference options and still analyze
-the history. Do not invent missing names, dates, ratings or resource labels.
-Use --rating-kind ttr for genuine TTR inputs, qttr/estimate for approximate
-or mixed inputs. Use direct context_file transfers for both teams. For large
-outputs use the global --output /output/result.json before the subcommand
-and inspect/reuse the returned registered artifact through authorized tools;
-never invent a workspace path or use read_skill_resource for an artifact.
+Wenn nur ein geeigneter expliziter Referenzwert vorliegt,
+--reference-ttr und optional --reference-date statt --ratings-file.
+Referenzdatum darf nicht vor dem letzten erfassten Spiel liegen;
+historischer Q-TTR darf nicht als aktueller Vergleich ausgegeben werden.
+Ohne geeignete Referenz beide Referenzoptionen weglassen und Historie
+dennoch analysieren. Keine fehlenden Namen, Daten, Ratings oder
+Resource-Namen erfinden. --rating-kind ttr für echte TTR, qttr/estimate
+für approximative/gemischte Eingaben. Direkte context_file-Übergabe
+für beide Mannschaften. Bei großen Ausgaben global
+--output /output/result.json vor dem Unterkommando; zurückgegebenes
+registriertes Artefakt über autorisierte Tools prüfen/wiederverwenden.
+Keine Workspace-Pfade erfinden oder read_skill_resource für Artefakte nutzen.
 
-Use a consistent history scope: for example all rated singles from the
-available season, or league-only estimates for a league forecast if league
-coverage is identifiable for both sides. The compact rolling windows in
-player-analysis cover all supplied singles, not necessarily league-only.
-Disclose differences in dates, coverage or sample selection; do not silently
-mix window and season estimates. Report the fit, interval, sample size,
-reference TTR/date and gap. A reconstructed post-event rating (if requested
-or needed and justified by complete data and an explicit K assumption) is
-not the same as a performance estimate. No finite performance estimate
-exists with all wins or all losses; use a labelled reference-rating fallback
-for forecasting rather than an arbitrary cap. Wide intervals and very few
-informative games warrant caution, not false precision. Rolling windows
-are descriptive, not tests of improvement.
+Einheitlichen Historienumfang wählen: z.B. alle gewerteten Einzel der
+vorliegenden Saison oder nur Ligaspiele, wenn Ligazugehörigkeit für
+beide Seiten erkennbar ist. Kompakte gleitende Fenster von player-analysis
+umfassen alle übergebenen Einzel, nicht zwingend nur Ligaspiele.
+Unterschiede in Zeitraum, Abdeckung oder Stichprobenauswahl offenlegen;
+Fenster- und Saisonschätzungen nicht stillschweigend mischen.
+Schätzwert, Intervall, Stichprobengröße, Referenz-TTR/Datum und Differenz
+berichten. Rekonstruierter TTR nach dem Ereignis (falls angefragt oder
+nötig und durch vollständige Daten und explizite K-Annahme begründet)
+ist kein Performance-Schätzwert. Bei ausschließlich Siegen oder
+Niederlagen existiert keine endliche Performance-Schätzung; für
+Prognosen gekennzeichneten Referenzwert statt willkürlicher Begrenzung
+verwenden. Breite Intervalle und wenige informative Einzel erfordern
+Vorsicht, keine falsche Präzision. Gleitende Fenster sind deskriptiv,
+keine Verbesserungstests.
 
-## 4. Compare forecasts consistently
+## 4. Prognosen konsistent vergleichen
 
-Keep the legal singles order fixed for each selected lineup, and use the
-actual confirmed doubles positions or a clearly labelled pairing assumption.
-Only use simulate-bundessystem for the complete ten-game Bundessystem.
+Gültige Einzelreihenfolge jeder gewählten Aufstellung festhalten und
+bestätigte Doppelpositionen oder klar gekennzeichnete Doppelannahme
+verwenden. simulate-bundessystem nur für vollständiges Bundessystem
+mit zehn Spielen.
 
-- Baseline: use the best available dated TTR for every selected player
-  (label Q-TTR or other approximate fallbacks individually).
-- Season-performance sensitivity: where history supports a finite estimate,
-  use season performance for players on **both teams**, applying the same
-  history scope and fallback rule. The simulator accepts integer ratings;
-  round finite in-range estimates to the nearest integer, disclose this
-  and use rating-kind estimate. Do not invent a finite value for an
-  unbounded estimate or silently clamp out-of-range estimates. If a
-  substantial fraction is missing or uncertain, state this limitation.
-  A performance scenario is not automatically more predictive than the
-  current-rating baseline.
-- Lineup or recent-form sensitivity: vary one factor at a time (hold all
-  other ratings, player order and doubles assumptions fixed where valid;
-  explain necessary positional changes after a substitution). Apply a
-  common recent-form criterion to both teams if using form as a general
-  scenario; an isolated player change is a labelled sensitivity test,
-  not a replacement central forecast. Do not assign probabilities to
-  lineup scenarios without evidence.
+- Basisprognose: beste verfügbare datierte TTR aller ausgewählten
+  Spieler (Q-TTR oder andere approximative Rückfallwerte einzeln kennzeichnen).
+- Saison-Performance-Sensitivität: bei endlicher Schätzung aus Historien
+  Saison-Performance für **beide Mannschaften** mit gleichem Historienumfang
+  und gleichen Rückfallregeln verwenden. Simulator akzeptiert ganze Zahlen;
+  endliche Schätzwerte im gültigen Bereich auf nächste ganze Zahl runden,
+  offenlegen und rating-kind estimate verwenden. Keine endlichen Werte
+  für unbeschränkte Schätzungen erfinden oder außerhalb des Bereichs
+  liegende Schätzungen stillschweigend begrenzen. Bei hohem Anteil fehlender
+  oder unsicherer Werte Einschränkung angeben. Performance-Szenario ist
+  nicht automatisch prognosestärker als aktuelle TTR-Basis.
+- Aufstellungs- oder Formsensitivität: jeweils einen Faktor variieren
+  (andere Ratings, Reihenfolge und Doppelannahmen soweit zulässig konstant
+  halten; erforderliche Positionsänderungen bei Ersatz erläutern).
+  Für allgemeines Formszenario dasselbe Kriterium beider Mannschaften
+  verwenden. Einzelne Spieleränderung ist gekennzeichneter Sensitivitätstest,
+  kein Ersatz der Hauptprognose. Keine Aufstellungsszenario-Wahrscheinlichkeiten
+  ohne Evidenz zuweisen.
 
-Use exact win/draw/loss probabilities and exact score distribution from
-simulate-bundessystem for comparisons, not Monte Carlo noise. Cite the
-scenario's actual input and result, and ensure the numbers agree with
-saved evidence. Record material revisions with agent__update_evidence.
-Conditional probabilities do not include uncertainty about who plays
-or the fitted ratings; scenario ranges are not confidence intervals.
+Exakte Sieg-/Remis-/Niederlagenwahrscheinlichkeiten und exakte
+Ergebnisverteilung von simulate-bundessystem vergleichen, nicht
+Monte-Carlo-Rauschen. Tatsächliche Szenarioeingaben und Ergebnisse belegen
+und mit gespeicherter Evidence abgleichen. Wesentliche Revisionen mit
+agent__update_evidence festhalten. Bedingte Wahrscheinlichkeiten enthalten
+keine Unsicherheit über Teilnehmer oder geschätzte Ratings; Szenariobereiche
+sind keine Konfidenzintervalle.
 
-## 5. Explain what decides the match
+## 5. Erklären, was das Spiel entscheidet
 
-Report the likely lineup and alternatives, with the evidence and its
-coverage; summarize the relevant players' current ratings and performance
-findings; provide a compact scenario table with exact win/draw/loss and
-most likely score. Use the simulator's actual individual game list to
-explain the forecast: expected wins in the upper and lower singles pairs
-and doubles, favorable and difficult individual matchups, and key games.
-Sum the relevant game probabilities with an authorized calculator if needed.
-In the full four-player Bundessystem each selected player plays exactly
-two singles, both against the corresponding opposing pair; do not count
-three games against a single opponent or infer extra matchups. A good
-individual record can coexist with a difficult team forecast. Address
-position-specific user observations at that scope rather than correcting
-them using a player's aggregate season record.
+Wahrscheinliche Aufstellung und Alternativen mit Evidenz und Abdeckung
+berichten. Aktuelle TTR und Performance-Befunde relevanter Spieler
+zusammenfassen. Kompakte Szenariotabelle mit exakten Wahrscheinlichkeiten
+für Sieg/Remis/Niederlage und wahrscheinlichstem Endergebnis angeben.
+Anhand tatsächlicher Spielliste des Simulators erklären: erwartete Siege
+im oberen und unteren Paarkreuz und in den Doppeln, günstige und schwierige
+Einzel, Schlüsselspiele. Relevante Spielwahrscheinlichkeiten bei Bedarf
+mit autorisiertem Rechner summieren. Im vollständigen Vierer-Bundessystem
+spielt jeder ausgewählte Spieler genau zwei Einzel gegen das entsprechende
+gegnerische Paarkreuz; nicht drei Spiele gegen einen Gegner zählen oder
+weitere Paarungen ableiten. Gute Einzelbilanz kann mit schwieriger
+Mannschaftsprognose vereinbar sein. Positionsbezogene Nutzerbeobachtungen
+auf dieser Ebene behandeln, nicht mit Gesamtbilanz vermeintlich korrigieren.
 
-Distinguish observations, deterministic conditional calculations and
-hypotheses. Do not assert availability, eligibility, actual form, or
-calibrated real-world probabilities beyond the evidence. When the user
-challenges a result, check the relevant model inputs and game breakdown;
-revise only when new evidence or a demonstrable error warrants it.
+Beobachtungen, deterministische bedingte Berechnungen und Hypothesen
+trennen. Verfügbarkeit, Spielberechtigung, tatsächliche Form oder
+kalibrierte reale Wahrscheinlichkeiten nicht über Evidenz hinaus behaupten.
+Bei Nutzereinwand relevante Modelleingaben und Spielaufschlüsselung
+prüfen; nur bei neuer Evidenz oder nachweisbarem Fehler revidieren.

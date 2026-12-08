@@ -1,23 +1,47 @@
-# Historical doubles analysis
+# Analyse historischer Doppel
 
-For sandbox calls always use skill="table-tennis" and script="scripts/tt.py" (including scripts/), with the subcommand and flags as args.
+Für Sandbox-Aufrufe stets skill="table-tennis" und script="scripts/tt.py"
+(einschließlich scripts/) mit Unterkommando und Optionen als args verwenden.
 
-Use this to compare observed partnerships for one team, not to predict every possible pairing.
+Vergleiche beobachtete Paarungen einer Mannschaft, nicht alle denkbaren
+Doppelkombinationen prognostizieren.
 
 ```bash
 python scripts/tt.py doubles-analysis --team-id 123 --association WTTV --season 26--27 --group-id 456 --half gesamt --last-matches 10
 ```
 
-The team ID, association, season and group ID must be verified. The optional league URL slug defaults to x. The default window is the last 10 completed team meetings, or up to 19 at most, within the selected half (gesamt, vr, rr). The script makes one group schedule request and at most one report request per selected meeting. Missing reports are not replaced with older meetings. Cancelled or scheduled fixtures and uncompleted reports are excluded.
+Mannschafts-ID, Verband, Saison und Gruppen-ID müssen verifiziert sein.
+Der optionale URL-Slug der Liga hat den Standardwert x. Standardmäßig
+werden die letzten 10 beendeten Mannschaftsspiele, maximal 19, innerhalb
+der gewählten Halbserie (gesamt, vr, rr) betrachtet. Das Skript ruft den
+Gruppenspielplan einmal und je ausgewähltem Spiel höchstens einen Bericht
+ab. Fehlende Berichte werden nicht durch ältere Begegnungen ersetzt.
+Abgesagte, geplante und nicht abgeschlossene Spiele sind ausgeschlossen.
 
-If verified meeting IDs already exist, use:
+Sind verifizierte Begegnungs-IDs bereits bekannt:
 
 ```bash
 python scripts/tt.py doubles-analysis --team-id 123 --team-name "Example Club III" --meeting-id 789 --meeting-id 790
 ```
 
-This mode needs no schedule or group arguments. The exact team name is only needed when report IDs are unavailable; it must not be a guessed alias. Repeated IDs are deduplicated.
+Hier sind keine Spielplan- oder Gruppenparameter notwendig. Der exakte
+Mannschaftsname ist nur bei fehlenden IDs im Bericht nötig; kein geratener
+Alias. Doppelte IDs werden entfernt.
 
-Each pair is keyed by its two player IDs regardless of partner order. The result gives played, wins, losses, win_rate (0..1), sets_won, sets_lost, and actual matches including opponent pair, date if known, home/away and meeting ID. Pairs are sorted by sample size, then wins, not a calibrated strength ranking. Missing reports, unverified team identity, unknown game types and incomplete/invalid scores are reported separately. Explicitly flagged walkovers are excluded; unflagged walkovers may not be distinguishable from results. No result for a pair means no countable observation in the selected sample, not zero wins or poor performance.
+Jedes Doppel wird unabhängig von der Partnerreihenfolge über die beiden
+Spieler-IDs identifiziert. Das Ergebnis enthält played, wins, losses,
+win_rate (0..1), sets_won, sets_lost und tatsächliche Spiele mit
+Gegnerpaarung, Datum (soweit bekannt), Heim/Auswärts und Begegnungs-ID.
+Paarungen sind nach Stichprobengröße, dann Siegen sortiert, nicht nach
+kalibrierter Spielstärke. Fehlende Berichte, nicht verifizierte
+Mannschaftsidentität, unbekannte Spieltypen und unvollständige/ungültige
+Ergebnisse werden separat ausgewiesen. Explizit markierte kampflose Spiele
+sind ausgeschlossen; nicht markierte können unter Umständen nicht erkannt
+werden. Kein Ergebnis für ein Doppel bedeutet keine auswertbare
+Beobachtung im Zeitraum, nicht null Siege oder schlechte Leistung.
 
-Interpret sample size, time window and opponent strength before comparing raw win rates. No current TTR or historical opponent TTR is fetched. This is separate from the Monte-Carlo model: the simulation still uses the arithmetic mean of the two singles ratings as its doubles heuristic.
+Berücksichtige Stichprobengröße, Zeitraum und Gegnerstärke beim Vergleich
+roher Siegquoten. Es werden weder aktueller TTR noch historische Gegner-TTR
+abgerufen. Die Analyse bleibt vom Monte-Carlo-Modell getrennt: Die
+Simulation nutzt weiterhin das arithmetische Mittel der beiden Einzel-TTR
+als Doppelheuristik.

@@ -1,15 +1,71 @@
-# Data sources and limitations
+# Datenquellen und Einschränkungen
 
-Endpoint contracts: [Unofficial myTT OpenAPI documentation](https://notmycupofteetee.github.io/mytt-api/), [source](https://github.com/notMYcupofTeeTee/mytt-api). This is not a supported provider API. No HTML scraping, login or premium endpoints are implemented. The API's documented limit is 90 requests/hour; each script run is capped at 20 HTTP calls, caches only within that process and stops on errors. This cap is not a shared hourly limiter; do not start more runs to bypass the provider limit. Use only if authorized under the provider's terms. No redirects, proxies, or arbitrary base URLs.
+Endpunktverträge: [Inoffizielle myTT-OpenAPI-Dokumentation](https://notmycupofteetee.github.io/mytt-api/),
+[Quellcode](https://github.com/notMYcupofTeeTee/mytt-api). Keine offiziell
+unterstützte Anbieter-API. Kein HTML-Scraping, Login oder Premium-Endpunkt.
+Dokumentiertes API-Limit: 90 Anfragen/Stunde; je Skriptlauf höchstens
+20 HTTP-Anfragen, Cache nur innerhalb des Prozesses, Abbruch bei Fehlern.
+Dies ist kein gemeinsames Stundenlimit; keine weiteren Läufe starten, um
+das Anbieterlimit zu umgehen. Nutzung nur bei Autorisierung gemäß
+Anbieterbedingungen. Keine Weiterleitungen, Proxys oder beliebige Basis-URLs.
 
-Published Q-TTR is from group Mannschaftsmeldungen (player_qttr), not the daily TTR endpoint. Team players alone return registration rank and names. The meeting live route is documented for completed and ongoing meetings; the presence of old individual results in amateur leagues must be verified, and missing reports must be acknowledged. API schemas may change; fixture tests are synthetic and do not establish live availability.
+Veröffentlichter Q-TTR stammt aus Mannschaftsmeldungen einer Gruppe
+(player_qttr), nicht aus dem Tages-TTR-Endpunkt. team-players liefert
+Meldeposition und Namen. Die Meeting-Live-Route ist für beendete und
+laufende Begegnungen dokumentiert; ob ältere Einzelergebnisse im
+Amateurbereich vorhanden sind, muss geprüft werden. Fehlende Berichte
+offenlegen. API-Schemas können sich ändern; synthetische Tests belegen
+keine Live-Verfügbarkeit.
 
-TTR formula: [DTTB Beschreibung der andro-Rangliste, 24 September 2026](https://media.mytischtennis.de/dhxa5zkhm/image/upload/v1790664147/rankings/andro-rangliste/20260924-beschreibung-der-andro-rangliste.pdf), p. 5–7. Event change is K times actual minus expected wins, rounded once to an integer. The implementation uses half-away-from-zero for exact ties; the description does not specify a special tie convention. K is user-supplied (16–32 in steps of four); first ratings, inactivity, youth bonuses, corrections and rating changes between events are outside the calculator.
+TTR-Formel: [DTTB Beschreibung der andro-Rangliste, 24. September 2026](https://media.mytischtennis.de/dhxa5zkhm/image/upload/v1790664147/rankings/andro-rangliste/20260924-beschreibung-der-andro-rangliste.pdf),
+S. 5–7. Ereignisänderung = K mal (tatsächliche minus erwartete Siege),
+einmal auf eine ganze Zahl gerundet. Bei exakten Halbwerten rundet die
+Implementierung von null weg; die Beschreibung nennt keine Sonderregel.
+K wird angegeben (16–32 in Viererschritten); Ersteinstufung, Inaktivität,
+Nachwuchsboni, Korrekturen und Änderungen zwischen Ereignissen sind
+nicht Bestandteil des Rechners.
 
-Team forecasts: [DTTB Wettspielordnung with WTTV Durchführungsbestimmungen, 1 July 2026](https://wttv.de/wp-content/uploads/Wettspielrodnung-DTTB.pdf#page=43), E 6.3.1, p. 43, defines the Bundessystem order. The simulator always plays all ten games; it does not model shortened matches, absences or separate doubles-only players. The singles probability uses the existing TTR logistic formula. Doubles are not TTR-rated; treating the arithmetic mean of the two singles ratings as an effective rating is a modeling assumption, not a DTTB rule. There is no home advantage or correlation between games. The exact score distribution under this independent Bernoulli model is computed by convolution; Monte Carlo frequencies are reproducible with an explicit seed (default 0) and are noisy at n=100. Neither method is a calibrated guarantee of a real result.
+Mannschaftsprognose: [DTTB Wettspielordnung mit WTTV-Durchführungsbestimmungen, 1. Juli 2026](https://wttv.de/wp-content/uploads/Wettspielrodnung-DTTB.pdf#page=43),
+E 6.3.1, S. 43, definiert die Spielfolge des Bundessystems. Der Simulator
+berechnet stets alle zehn Spiele, keine verkürzten Begegnungen, Ausfälle
+oder ausschließlich im Doppel eingesetzte Spieler. Einzelwahrscheinlichkeit
+nach logistischer TTR-Formel. Doppel sind nicht TTR-gewertet; das
+arithmetische Mittel der Einzelratings als effektives Doppelrating ist
+eine Modellannahme, keine DTTB-Regel. Kein Heimvorteil oder Korrelation
+zwischen Spielen. Exakte Ergebnisverteilung im unabhängigen
+Bernoulli-Modell per Faltung; Monte-Carlo-Häufigkeiten sind bei explizitem
+Seed (Standard 0) reproduzierbar und bei n=100 verrauscht. Keine der
+Methoden ist eine kalibrierte Garantie des tatsächlichen Ergebnisses.
 
-Performance analysis uses only caller-supplied rated singles and opponent ratings. It does not retrieve historical daily TTR or reconstruct missing match results. Use verified pre-event TTR where available; published Q-TTR or later ratings are approximations. The constant-strength likelihood, exact conditional Poisson-binomial tails and equal-tailed confidence intervals are described in [performance.md](performance.md).
+Performance-Analyse nutzt ausschließlich bereitgestellte gewertete Einzel
+und Gegner-TTR. Keine Abfrage historischer Tages-TTR oder Rekonstruktion
+fehlender Ergebnisse. Verifizierte TTR vor dem Ereignis bevorzugen;
+veröffentlichte Q-TTR oder spätere Werte sind Approximationen. Likelihood
+konstanter Spielstärke, exakte bedingte Poisson-Binomial-Randwahrscheinlichkeiten
+und gleichseitige Konfidenzintervalle siehe [performance.md](performance.md).
 
-Detailed schedules: the community OpenAPI specification documents the group loader's date-bucketed data.meetings and the club loader's flat data.meetings. The client also accepts date-grouped collections for the club loader and an explicit schedule collection. team-results uses the group loader filtered by team ID, avoiding the team-specific schedule slug. Detailed rows must carry distinct home and away IDs. Missing/unrecognized schemas fail instead of returning invented or empty results. The simple /api/ttr/team/schedule response only guarantees opponent and date. Detailed loader shapes and access for actual amateur fixtures still need live confirmation; tests use synthetic examples based on the documented contract. No automatic alternate-endpoint retries.
+Detaillierte Spielpläne: Die Community-OpenAPI-Spezifikation dokumentiert
+data.meetings nach Datum gruppiert beim Gruppenloader und flach beim
+Vereinsloader. Der Client akzeptiert auch datumsgruppierte Sammlungen
+beim Vereinsloader sowie eine explizite schedule-Sammlung. team-results
+filtert den Gruppenloader nach Mannschafts-ID und vermeidet den
+mannschaftsspezifischen Spielplan-Slug. Detaillierte Zeilen müssen
+verschiedene Heim- und Gast-IDs enthalten. Fehlende/unbekannte Schemas
+führen zu einem Fehler statt erfundenen oder leeren Ergebnissen. Die
+einfache Antwort /api/ttr/team/schedule garantiert nur Gegner und Datum.
+Detaillierte Loader-Schemas und Zugriff für tatsächliche Amateurspiele
+müssen noch live bestätigt werden; Tests verwenden synthetische Beispiele
+auf Grundlage des dokumentierten Vertrags. Keine automatischen
+Wiederholungen über alternative Endpunkte.
 
-Doubles history uses the documented /api/meeting/{id}/live fields game_type=double, sets_home/sets_guest, mm_player11/mm_player12 and mm_player21/mm_player22 with person_id. It does not derive doubles results from singles or request ratings. Match reports must be completed and sides attributable to the selected team. Unflagged walkovers may not be distinguishable; unknown game types and invalid scores are excluded. The detailed group schedule supplies eligible meeting IDs for the bounded request window. No automatic retries after access errors. The new aggregation is covered by synthetic tests; the live amateur report shape must still be confirmed.
+Die Doppelhistorie nutzt dokumentierte Felder von /api/meeting/{id}/live:
+game_type=double, sets_home/sets_guest, mm_player11/mm_player12 und
+mm_player21/mm_player22 mit person_id. Keine Ableitung von Doppelergebnissen
+aus Einzeln und keine Ratingabfragen. Berichte müssen abgeschlossen und
+die Seiten der gewählten Mannschaft zuordenbar sein. Nicht markierte
+kampflose Spiele sind ggf. nicht erkennbar; unbekannte Spieltypen und
+ungültige Ergebnisse werden ausgeschlossen. Der detaillierte
+Gruppenspielplan liefert zulässige Begegnungs-IDs für das begrenzte
+Abfragefenster. Keine automatischen Wiederholungen nach Zugriffsfehlern.
+Die Aggregation ist durch synthetische Tests abgedeckt; das Live-Schema
+von Amateurspielberichten muss noch bestätigt werden.

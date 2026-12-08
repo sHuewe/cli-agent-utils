@@ -1,30 +1,119 @@
-# Team identity, fixtures, registration and history
+# Mannschaftsidentität, Spielpläne, Meldung und Historie
 
-Use this reference for team lookup and lineup questions. For a comprehensive forecast, follow [match-forecast.md](match-forecast.md).
+Diese Referenz gilt für Mannschaftsabfragen und Aufstellungen. Für eine
+umfassende Prognose folge zusätzlich [match-forecast.md](match-forecast.md).
 
-## Team identity and fixture queries
+## Mannschaftsidentität und Spielplanabfragen
 
-Configure `default_team` as a string alias (e.g. "2") and `teams` as a table keyed by aliases. Each team reference contains a verified `name` (exact team_name from club-teams, not a guessed club display name) and/or `team_id` plus its verified `season` (YY--YY). Optional group_id and league_name are also season-specific. See references/config.example.toml. Alias "3" explicitly identifies the configured third team; it is not itself an API ID or API name. Bare numeric arrays are legacy ambiguous context, not valid exact team references. Never turn 3 into a guessed club/team display name or other guessed API string. Do not query all configured teams if the user requests one.
+Konfiguriere `default_team` als Zeichenkettenalias (z.B. "2") und `teams`
+als Tabelle mit diesen Aliasen als Schlüsseln. Jede Mannschaftsreferenz
+enthält einen verifizierten `name` (exakter team_name aus club-teams,
+kein geratener Vereinsanzeigename) und/oder `team_id` sowie die zugehörige
+verifizierte `season` (YY--YY). Optionale group_id und league_name sind
+ebenfalls saisonbezogen. Siehe references/config.example.toml. Alias "3"
+bezeichnet die konfigurierte dritte Mannschaft, ist aber keine API-ID
+oder API-Bezeichnung. Alte numerische Arrays sind mehrdeutig und keine
+exakten Mannschaftsreferenzen. Aus 3 niemals einen Vereins-/Mannschaftsnamen
+oder eine API-Zeichenkette raten. Bei einer Anfrage zu einer Mannschaft
+nicht alle konfigurierten Mannschaften abfragen.
 
-For a known team ID in the requested season, use it directly, without rediscovering the club or team. For the next opponent use:
-`next-matches --team-id 314159 --season 26--27` (example ID; substitute verified values). If the season-specific group_id and association are known, prefer the detailed group schedule for the next fixture:
+Ist die Mannschafts-ID für die angefragte Saison bekannt, verwende sie
+direkt, ohne Verein oder Mannschaft erneut zu suchen. Nächster Gegner:
+`next-matches --team-id 314159 --season 26--27` (Beispiel-ID; durch
+verifizierte Werte ersetzen). Bei bekannter saisonbezogener group_id und
+bekanntem Verband den detaillierten Gruppenspielplan bevorzugen:
 `next-matches --team-id 314159 --season 26--27 --association WTTV --group-id 123456`.
-Supply --league only for a verified league URL slug; otherwise the documented placeholder x is used. This fetches the group's schedule once and filters on exact team IDs, not names. For multiple teams in different groups of the same club, a detailed club schedule can instead be selected with --association and --club-number (no --group-id). Repeat --team-id for multiple teams. Only use IDs belonging to the selected group or club. The returned is_home is true for own ID = team_home_id, false for own ID = team_away_id; team_home is listed first and team_away second. Use meeting_id, opponent_team_id and location from this result. Never infer home/away from the order of the opponent-only simple schedule. If is_home is null or location absent, report it as unknown. Do not query extra reports merely to obtain details already returned. Omit --date for "next", "upcoming" or "nächster Gegner"; only supply --date for an explicitly requested local calendar date (including today/tomorrow). The default returns the earliest upcoming match day across the requested teams. If the ID belongs to another season or is not known, use club-teams to resolve the exact configured name for the requested season, or ask if ambiguous. Do not reuse stale IDs or substitute a guessed ID. Exact-name alternative:
-`next-matches --club-number 12345 --association WTTV --team "Erwachsene III (4er)" --season 26--27` (example values only). Names from club-teams may differ from group-roster or URL names; do not assume interchangeability.
+--league nur mit verifiziertem URL-Slug der Liga angeben, andernfalls
+gilt der dokumentierte Platzhalter x. Der Gruppenspielplan wird einmal
+abgerufen und nach exakten Mannschafts-IDs statt Namen gefiltert.
+Für mehrere Mannschaften eines Vereins in verschiedenen Gruppen kann
+alternativ der detaillierte Vereinsspielplan mit --association und
+--club-number (ohne --group-id) gewählt werden. --team-id für mehrere
+Mannschaften wiederholen. Nur IDs der gewählten Gruppe bzw. des Vereins
+verwenden. is_home ist true bei eigener ID = team_home_id, false bei
+eigener ID = team_away_id; team_home steht zuerst, team_away danach.
+meeting_id, opponent_team_id und location aus diesem Ergebnis verwenden.
+Heim/Auswärts niemals aus der Reihenfolge des einfachen Spielplans
+ableiten, der nur Gegner angibt. Bei is_home=null bzw. fehlendem location
+Unbekanntheit angeben. Keine zusätzlichen Berichte für bereits bekannte
+Details abrufen. --date für "nächster", "kommender" bzw. "nächster Gegner"
+weglassen; nur bei explizit angefragtem lokalem Kalendertag angeben
+(auch heute/morgen). Standardmäßig wird der früheste kommende Spieltag
+der angefragten Mannschaften geliefert. Bei unbekannter oder saisonfremder
+ID den exakten konfigurierten Namen für die angefragte Saison über
+club-teams auflösen oder bei Mehrdeutigkeit nachfragen. Keine alten oder
+geratenen IDs verwenden. Alternative mit exaktem Namen:
+`next-matches --club-number 12345 --association WTTV --team "Erwachsene III (4er)" --season 26--27`
+(nur Beispielwerte). Namen aus club-teams können von group-roster- oder
+URL-Namen abweichen; nicht ungeprüft austauschen.
 
-## Opponent workflow
+## Gegneranalyse
 
-For a comprehensive match forecast apply `references/match-forecast.md` as well. A registered roster is not an observed lineup; prefer `team-analysis` with recent reports when predicting unconfirmed participants. Compare actual joint lineups when the report data are available, not only marginal appearance counts. A known historical lineup is a candidate, not confirmed availability for the next fixture.
+Für eine umfassende Prognose gilt zusätzlich
+`references/match-forecast.md`. Eine Meldung ist keine beobachtete
+Aufstellung; bevorzuge `team-analysis` mit jüngeren Berichten bei
+unbestätigten Teilnehmern. Vergleiche bei verfügbaren Berichten tatsächliche
+gemeinsame Aufstellungen, nicht nur individuelle Einsatzhäufigkeiten.
+Eine historische Aufstellung ist ein Kandidat, keine bestätigte Verfügbarkeit.
 
-1. Resolve the user's fixture using already known context, or only the missing details through search-club, club-teams, next-matches and team-schedule. For a named opponent, confirm its exact team and season; use the team's actual group ID and league (the two competing teams should share a group). API season format is YY--YY. Use the correct half (vr/rr) based on the actual competition schedule, not merely the date.
-2. Use team-analysis for likely participants or team-roster for registration-only questions, with association, season, league, group ID, exact team ID/name, half, and actual singles squad size (2/3/4/6). If the opponent's name/ID is ambiguous, ask. Inspect game system via head_infos; do not assume four players.
-3. team-analysis ranks candidates by recent observed appearances then seasonal appearances and registration rank; it is a heuristic, not a confirmed lineup. Inspect status and missing data; never assert eligibility, availability, or exact probabilities. Use club-schedule and other team results only when needed to identify competing fixtures or regular substitute use. Missing Q-TTR for replacements (when no user-supplied current TTR or suitable Q-TTR is already known) can be looked up in the appropriate team's published roster, not inferred.
-4. Report registered order, likely players, alternatives, available current TTR with its source/date, published Q-TTR and the half when available, sample size, source links and retrieval date. Do not fetch a published rating solely to duplicate an already sufficient current rating. Distinguish forecast from fact, and Q-TTR from daily TTR. A published lineup Q-TTR is a snapshot, not a current rating.
+1. Ermittle die Begegnung aus bekanntem Context oder beschaffe nur fehlende
+   Details über search-club, club-teams, next-matches und team-schedule.
+   Bei namentlich genanntem Gegner exakte Mannschaft und Saison bestätigen;
+   tatsächliche Gruppen-ID und Liga verwenden (beide Mannschaften sollten
+   derselben Gruppe angehören). API-Saisonformat YY--YY. Richtige Halbserie
+   (vr/rr) nach Wettbewerbsspielplan, nicht allein nach Datum wählen.
+2. team-analysis für wahrscheinliche Teilnehmer, team-roster für reine
+   Meldungsfragen mit Verband, Saison, Liga, Gruppen-ID, exakter
+   Mannschafts-ID/-Name, Halbserie und tatsächlicher Einzelspielerzahl
+   (2/3/4/6) verwenden. Bei mehrdeutigem Namen/ID nachfragen. Spielsystem
+   anhand head_infos prüfen, nicht vier Spieler unterstellen.
+3. team-analysis sortiert nach jüngeren beobachteten Einsätzen, dann
+   Saisoneinsätzen und Meldeposition. Heuristik, keine bestätigte Aufstellung.
+   Status und fehlende Daten prüfen; keine Spielberechtigung, Verfügbarkeit
+   oder exakten Aufstellungswahrscheinlichkeiten behaupten. club-schedule
+   und weitere Mannschaftsergebnisse nur bei Bedarf für konkurrierende
+   Begegnungen oder regelmäßige Ersatzeinsätze nutzen. Fehlende Q-TTR von
+   Ersatzspielern ohne bereitgestellten aktuellen TTR oder geeigneten Q-TTR
+   können aus der jeweiligen veröffentlichten Meldung stammen, nicht geraten werden.
+4. Meldereihenfolge, wahrscheinliche Spieler, Alternativen, verfügbare
+   aktuelle TTR mit Quelle/Datum, veröffentlichte Q-TTR und Halbserie,
+   Stichprobengröße, Quellenlinks und Abrufdatum angeben. Keine
+   veröffentlichten Ratings allein zur Duplizierung ausreichender aktueller
+   Werte abrufen. Prognose von Tatsachen und Q-TTR von Tages-TTR trennen.
 
-## Singles lineup order (mandatory)
+## Einzelreihenfolge (verbindlich)
 
-In German team league play, the valid Mannschaftsmeldung for the competition and half determines relative singles order (DTTB WO E 4.1). Player selection is variable, but selected players cannot be freely permuted for tactical advantage. The ranking of candidates from team-analysis is an attendance heuristic, NOT a valid positional lineup. First select likely participants, then order them according to their verified registration order, including eligible substitutes in their applicable registration order. Do not sort by TTR/Q-TTR or appearance count, and never swap positions 2 and 3 just to test another tactical scenario if the valid registration order fixes them. Respect the user's explicitly confirmed lineup order, and flag conflicts with verified registration rather than silently rearranging it. If the registration order of a substitute or a new half is unknown, identify the uncertainty and retrieve only the necessary roster information; do not invent an order or present an unverified scenario as legal. Use the actual competition half (e.g. a postponed first-round fixture remains vr even if played late).
+Im deutschen Mannschaftsspielbetrieb bestimmt die gültige Mannschaftsmeldung
+für Wettbewerb und Halbserie die relative Einzelreihenfolge (DTTB WO E 4.1).
+Die Auswahl der Spieler ist variabel, ihre Reihenfolge nicht frei taktisch
+veränderbar. Die Rangfolge aus team-analysis ist eine Einsatzheuristik,
+KEINE gültige Positionsaufstellung. Wähle zunächst wahrscheinliche Teilnehmer,
+ordne sie dann nach verifizierter Meldereihenfolge, einschließlich zulässiger
+Ersatzspieler gemäß ihrer maßgeblichen Reihenfolge. Nicht nach TTR/Q-TTR
+oder Einsatzanzahl sortieren. Position 2 und 3 niemals für ein taktisches
+Szenario vertauschen, wenn die Meldung sie festlegt. Explizit bestätigte
+Nutzerreihenfolge beachten und Konflikte mit verifizierter Meldung benennen,
+nicht stillschweigend umsortieren. Bei unbekannter Reihenfolge von
+Ersatzspielern oder neuer Halbserie die Unsicherheit angeben und nur nötige
+Meldedaten abrufen. Keine Reihenfolge erfinden oder unbestätigtes Szenario
+als regelkonform ausgeben. Tatsächliche Halbserie verwenden (verlegtes
+Vorrundenspiel bleibt vr).
 
-## Doubles history
+## Doppelhistorie
 
-Use doubles-analysis for historical doubles combinations in a specific team and season. It reads a bounded group schedule and completed match reports (default 10, maximum 19), or accepts known meeting IDs. It groups actual pairs by player IDs independent of partner order, counts wins/losses and sets, and returns individual observed doubles results and coverage. See references/commands.md. Use actual historical doubles evidence when discussing a planned pair if the user requests analysis or the evidence is already available; do not fetch all hypothetical combinations or automatically analyze every opponent. Report sample size, period, missing reports and actual win rate. Observed win rate is descriptive and opponent-dependent; it is not an adjusted probability or a measure of synergy by itself. The doubles history is separate from simulate-bundessystem: do not replace the mean-rating heuristic, feed empirical win rates into the simulation or imply that it includes pair history. Strong historical performance may be discussed qualitatively.
+doubles-analysis analysiert historische Doppelpaare einer bestimmten
+Mannschaft und Saison. Es liest begrenzten Gruppenspielplan und beendete
+Berichte (Standard 10, maximal 19) oder bekannte meeting-IDs. Tatsächliche
+Paare werden unabhängig von Partnerreihenfolge nach Spieler-IDs gruppiert,
+Siege/Niederlagen und Sätze gezählt sowie beobachtete Doppelresultate und
+Abdeckung ausgegeben. Siehe references/commands.md und
+[references/doubles.md](doubles.md). Bei geplanter Paarung historische
+Belege verwenden, wenn der Nutzer Analyse wünscht oder sie bereits
+vorliegen; nicht alle hypothetischen Paare oder jeden Gegner automatisch
+untersuchen. Stichprobengröße, Zeitraum, fehlende Berichte und beobachtete
+Siegquote angeben. Die Quote ist deskriptiv und gegnerabhängig, keine
+bereinigte Wahrscheinlichkeit oder ein eigenständiges Synergiemaß.
+Doppelhistorie bleibt getrennt von simulate-bundessystem: Mittelwertheuristik
+nicht ersetzen, empirische Siegquoten nicht in die Simulation einspeisen
+oder behaupten, dass sie Paarhistorien einbezieht. Gute historische Leistung
+kann qualitativ berücksichtigt werden.
