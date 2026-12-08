@@ -50,6 +50,15 @@ und reine Doppelteilnahmen unterscheiden. Abdeckung und Widersprüche
 benennen; fehlende Berichte nicht als Abwesenheit interpretieren.
 team-players/team-roster für notwendige Meldedaten; bei Ersatzspielern
 außerhalb des Kaders maßgebliche Reihenfolge ggf. zusätzlich prüfen.
+Regelmäßige Ersatzspieler aus unteren Mannschaften sind nach WO I 4.3
+bei bestehender Einsatzberechtigung und ohne Sperrvermerk unbegrenzt
+einsetzbar. Sie können faktisch zur Standardbesetzung gehören. Fehlende
+Meldung im Zielkader (registered=false) ist kein Ausschlussgrund und
+kein Indiz für eine notwendige Sondergenehmigung. Ein in allen bisherigen
+Begegnungen beobachteter Spieler ist ohne gegenteilige Evidenz ein
+besonders plausibler Kandidat der Hauptvariante. Keine Abwertung allein
+wegen Ersatzspielerstatus; keine Sonderstatus oder Regelverstöße aus
+Einsatzhäufigkeit ableiten. Siehe team-lookup.md für die Regelgrundlage.
 Konkurrierende Begegnungen nur bei Relevanz betrachten. Bei unbestätigter
 Meldereihenfolge Szenario als bedingt kennzeichnen, keine Regelkonformität
 behaupten. Keine beliebigen Permutationen oder Verfügbarkeitswahrscheinlichkeiten

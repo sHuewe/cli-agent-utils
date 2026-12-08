@@ -104,12 +104,24 @@ Q-TTR-basierte oder gemischte Prognosen als Schätzungen. Ermittle nur
 fehlende Informationen.
 
 Die gültige Mannschaftsmeldung der Saison und Halbserie bestimmt die
-relative Einzelreihenfolge (DTTB WO E 4.1); niemals nach TTR,
+relative Einzelreihenfolge (DTTB WO I 4.2, E 4); niemals nach TTR,
 Einsatzhäufigkeit oder taktischem Vorteil sortieren. Beachte bestätigte
 Nutzeraufstellungen und benenne Konflikte. Ein verlegtes Vorrundenspiel
 verwendet weiterhin die maßgebliche Vorrundenmeldung. Prüfe die Reihenfolge
 von Ersatzspielern; andernfalls Szenario ausdrücklich bedingt formulieren.
-Historische Aufstellungen bestätigen weder Verfügbarkeit noch Spielberechtigung.
+**Ersatzspieler (DTTB WO I 4.3):** Einsatzberechtigte Spieler aus unteren
+Mannschaften derselben Altersklasse ohne Sperrvermerk dürfen unbegrenzt in
+höheren Mannschaften ihres Vereins aushelfen, ohne Festspielen oder
+Sondergenehmigung allein wegen der Einsatzanzahl. Gerade in unteren Klassen
+können sie faktisch zur regelmäßigen Besetzung gehören. Nicht in der
+Meldung der Zielmannschaft zu stehen bedeutet nicht, im Verein ungemeldet
+oder nicht einsatzberechtigt zu sein. Regelmäßig beobachtete Ersatzspieler
+bei der Prognose gleichwertig berücksichtigen; nicht wegen fehlender
+Stammmeldung abwerten. Nur bei konkreten Hinweisen auf einen Regelkonflikt
+gesondert nachforschen. Ersatz von oben nach unten ist nicht zulässig;
+gleichzeitiger Einsatz in zwei Mannschaften ist ausgeschlossen (I 4.4).
+Historische Aufstellungen bestätigen keine zukünftige Verfügbarkeit oder
+individuelle Einsatzberechtigung.
 
 `simulate-bundessystem` nur für das vollständige Vierer-Bundessystem mit
 zehn Spielen. TTR in gültiger Einzelreihenfolge, tatsächliche Doppelpaare

@@ -84,7 +84,7 @@ Eine historische Aufstellung ist ein Kandidat, keine bestätigte Verfügbarkeit.
 ## Einzelreihenfolge (verbindlich)
 
 Im deutschen Mannschaftsspielbetrieb bestimmt die gültige Mannschaftsmeldung
-für Wettbewerb und Halbserie die relative Einzelreihenfolge (DTTB WO E 4.1).
+für Wettbewerb und Halbserie die relative Einzelreihenfolge (DTTB WO I 4.2, E 4).
 Die Auswahl der Spieler ist variabel, ihre Reihenfolge nicht frei taktisch
 veränderbar. Die Rangfolge aus team-analysis ist eine Einsatzheuristik,
 KEINE gültige Positionsaufstellung. Wähle zunächst wahrscheinliche Teilnehmer,
@@ -98,6 +98,36 @@ Ersatzspielern oder neuer Halbserie die Unsicherheit angeben und nur nötige
 Meldedaten abrufen. Keine Reihenfolge erfinden oder unbestätigtes Szenario
 als regelkonform ausgeben. Tatsächliche Halbserie verwenden (verlegtes
 Vorrundenspiel bleibt vr).
+
+## Ersatzgestellung und Stamm-/Ist-Aufstellung
+
+Nach [DTTB-WO mit WTTV-Durchführungsbestimmungen, Stand 1.7.2026,
+S. 69, I 4.1–4.4](https://wttv.de/wp-content/uploads/Wettspielrodnung-DTTB.pdf#page=69)
+ist die Meldung der einzelnen Zielmannschaft nicht der vollständige Kreis
+der einsatzberechtigten Spieler. Spieler aus unteren Mannschaften derselben
+Altersklasse können bei gültiger Mannschaftsmeldung, fehlendem Sperrvermerk
+und bestehender Einsatzberechtigung ohne zahlenmäßiges Limit in höheren
+Mannschaften desselben Vereins aushelfen (auch in derselben Gruppe).
+Die Einsatzhäufigkeit allein erfordert weder eine Ummeldung noch eine
+Sondergenehmigung und führt nicht zum Festspielen. Ersatzspieler kommen
+von unten, nicht von oben. Gleichzeitige Einsätze sind verboten; bei
+aufeinanderfolgenden Begegnungen muss die frühere beendet sein, bevor
+die spätere beginnt. Besondere Einsatzbeschränkungen, Sperren und
+Entscheidungsspiele sind nach den jeweils geltenden Vorschriften zu prüfen.
+
+Regelmäßige Ersatzeinsätze sind insbesondere in unteren Klassen plausibel,
+auch über eine ganze Halbserie. Unterscheide "nicht in der Zielmannschaft
+gemeldet" von "nicht in der gültigen Vereinsmeldung enthalten". Ein
+`registered=false` aus team-analysis bezieht sich auf den ausgewerteten
+Meldepool, nicht auf die Einsatzberechtigung im gesamten Verein.
+Verwende tatsächliche Einsätze als Prognoseevidenz, auch für Spieler
+außerhalb dieses Pools. Wer in allen bisherigen Spielen mitwirkte,
+gehört ohne gegenteilige Hinweise in die Hauptvariante, unabhängig
+von der nominellen Mannschaftszugehörigkeit. Verifiziere bei Bedarf
+die Reihenfolge anhand der gültigen Meldung der unteren Mannschaft;
+keine Sondergenehmigungen, WES-/RES- oder sonstige Sonderstatus allein
+aus vielen Einsätzen ableiten. Fehlende Meldedetails neutral benennen,
+nicht als Verdacht eines Regelverstoßes darstellen.
 
 ## Doppelhistorie
 
