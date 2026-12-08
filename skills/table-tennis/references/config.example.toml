@@ -50,3 +50,26 @@ season = "26--27"
 # directory = "matches/season"
 # extensions = [".csv"]
 # description = "One rated singles CSV per player_id"
+
+
+# Example: separate current ratings and singles histories for two clubs.
+# Uncomment and adapt labels/paths. Labels are arbitrary and the model
+# joins exact player_id to the history filename stem, not by label naming.
+# Keep private data outside the repository. Collections are always resources:
+# do not add a mode key to context_collections.
+# [skills.context_files.table-tennis.current_ratings_own]
+# path = "ratings/own.csv"
+# mode = "inline"
+# description = "Current own-club TTR (not Q-TTR); player_id,ttr,date,player_name,club"
+# [skills.context_files.table-tennis.current_ratings_opponent]
+# path = "ratings/opponent.csv"
+# mode = "inline"
+# description = "Current opponent-club TTR (not Q-TTR); player_id,ttr,date,player_name,club"
+# [skills.context_collections.table-tennis.histories_own]
+# directory = "matches/season/own"
+# extensions = [".csv"]
+# description = "Own club season rated singles; filename = player_id.csv; pre-event own and opponent TTR"
+# [skills.context_collections.table-tennis.histories_opponent]
+# directory = "matches/season/opponent"
+# extensions = [".csv"]
+# description = "Opponent club season rated singles; filename = player_id.csv; pre-event own and opponent TTR"

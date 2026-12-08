@@ -38,7 +38,13 @@ player_id,ttr,date
 player-001,1203,2026-10-02
 ```
 
-Direct context transfer (no raw CSV in LLM context):
+Direct context transfer (no raw CSV in LLM context). Both inline and resource
+mode ratings files support context_file inputs; use the actual configured
+labels for each club, not the illustrative labels below. Match the exact
+player_id to the history filename stem. The reference is optional; if no
+suitable current reference exists, omit --ratings-file/--reference-ttr.
+For integrated opponent forecasts see [match-forecast.md](match-forecast.md).
+
 ```json
 {"skill":"table-tennis","script":"scripts/tt.py","args":["player-analysis","--matches-file","/work/input/matches.csv","--player-id","player-001","--ratings-file","/work/input/ratings.csv","--rating-kind","ttr"],"inputs":[{"name":"matches.csv","context_file":"histories/player-001.csv"},{"name":"ratings.csv","context_file":"current_ratings"}]}
 ```
