@@ -52,9 +52,10 @@ and source-knowledge/docs/index.md with separate functional and technical
 Markdown documents. All analysis state is under source-knowledge/state.
 A inventories and chunks, B independently reviews source claims, C groups
 bounded batches into a shared topic registry, D creates per-format plans,
-E independently reviews/repairs each section. The documentation branch then
-organizes reviewed topics into chapters and creates a short project abstract
-before publishing Python-generated navigation and source references. LLMs have no workspace or tool access. Stable task keys
+E independently reviews/repairs each section. Documentation D additionally
+plans semantic chapters across extraction categories and a global reading order
+with a project overview. E reuses the outline and publishes Python-generated
+navigation and source references. LLMs have no workspace or tool access. Stable task keys
 bind prompts, schema, source content, module context and prior responses.
 No model writes Markdown, YAML, IDs or output paths.
 
@@ -80,10 +81,10 @@ every semantic claim; source ranges are validated deterministically.
 
 ## System prompts
 
-All model-containing phases (B, C and both E variants) explicitly replace the
+All model-containing phases (B, C, both E variants and the documentation outline subflow) explicitly replace the
 configurable base system prompt with `system/base.md`. Individual LLM steps
 append their specialized role from the same directory. The OKF and documentation
-writers and reviewers have separate roles. Deterministic A/D phases and Python
+writers and reviewers have separate roles. Deterministic A, OKF D, the canonical documentation D plan and Python
 steps do not set model-specific prompts. Paths are workspace-relative. The
 runtime's own MCP, permission, time and structured-output rules are unchanged.
 The task prompts and schemas remain unchanged, and the system prompt files are
@@ -112,13 +113,16 @@ relative cross-view links. Human-documentation Phase E now publishes up to
 two separate documents, `functional-documentation.md` and
 `technical-documentation.md`, linked from `index.md` with a project abstract.
 Only views with supported facts are emitted. Each document has a short
-view-specific abstract, a compact table of contents listing chapters and
-subchapters, fixed category chapters and semantically ordered subchapters.
-Topic organization uses bounded batches of at most 24 existing topics,
-with 3–16 topics per subchapter (fewer for small categories). Existing
-reviewed section bodies, IDs and source references are preserved; relative
-cross-document links are recalculated. Abstracts and chapter descriptions are
-based on bounded samples of verified Knowledge Items, not invented facts.
+view-specific overview, a compact table of contents listing semantic chapters
+with descriptions, and topic subsections. Category is a hint, not a chapter
+boundary. Topic organization uses bounded batches of at most 24 existing topics
+per audience, with 3–16 topics per chapter (fewer for small views). A second
+model step sees compact summaries of all proposed chapters and sets the global
+reading order for each document, independent of batch order. The root index
+links directly to chapters in both views. Existing reviewed section bodies,
+IDs and source references are preserved; relative cross-document links are
+recalculated. Overviews and chapter descriptions are based on samples of
+verified Knowledge Items, not invented facts.
 
 For an already completed documentation run, update the flow files and run
 only the standalone publication continuation:
@@ -131,8 +135,7 @@ No deletion of Phase A–D or draft/review checkpoints is required. The canonica
 D plan and section review task identities remain unchanged, even if the
 stored `document_layout` is `single`. The new structured publisher always
 splits views at publication time. The old Python `publish` action still
-supports the configured single/multi layouts for legacy callers. New
-content-addressed decisions are in `state/docs/chapters/` and
+supports the configured single/multi layouts for legacy callers. New versioned outline decisions (including global ordering) are in `state/docs/chapters/` and
 `state/docs/abstracts/`. Existing untouched managed output is atomically
 replaced; manual edits remain protected.
 

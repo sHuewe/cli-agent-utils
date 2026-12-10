@@ -16,3 +16,8 @@ overwrite_output = true
 path = "flow/source_knowledge/pipeline.py"
 args = ["plan", "--mode", "docs"]
 timeout_seconds = 600
+
+# Plan the semantic outline before generating or reviewing section bodies.
+[[steps]]
+id = "outline"
+flow = "flow/source_knowledge/documentation/outline.toml"

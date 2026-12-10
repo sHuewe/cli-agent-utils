@@ -11,66 +11,8 @@ backoff_multiplier = 2
 max_delay_seconds = 10
 
 [[steps]]
-id = "chapters_tasks"
-output = "source-knowledge/state/docs/chapters-tasks.json"
-overwrite_output = true
-[steps.python_script]
-path = "flow/source_knowledge/pipeline.py"
-args = ["docs-chapters", "--mode", "docs", "--inline-context"]
-timeout_seconds = 600
-
-[[steps]]
-id = "chapters"
-system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
-system_prompt_mode = "append"
-foreach = "steps.chapters_tasks.output.tasks"
-iteration_id = "${item.key}"
-prompt_file = "flow/source_knowledge/prompts/docs-chapters.md"
-output_schema = "flow/source_knowledge/schemas/docs-chapters.json"
-output = "source-knowledge/state/docs/chapters/${iteration.id}.json"
-overwrite_output = false
-workspace_access = "none"
-response_format = "json"
-[steps.output_validator]
-path = "flow/source_knowledge/validate_output.py"
-args = ["docs-chapters"]
-retries = 2
-timeout_seconds = 30
-[steps.tool_policy]
-allowed_tools = []
-[steps.vars]
-task = "${item}"
-
-[[steps]]
-id = "abstract_tasks"
-output = "source-knowledge/state/docs/abstract-tasks.json"
-overwrite_output = true
-[steps.python_script]
-path = "flow/source_knowledge/pipeline.py"
-args = ["docs-abstract", "--mode", "docs", "--inline-context"]
-timeout_seconds = 600
-
-[[steps]]
-id = "abstract"
-system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
-system_prompt_mode = "append"
-foreach = "steps.abstract_tasks.output.tasks"
-iteration_id = "${item.key}"
-prompt_file = "flow/source_knowledge/prompts/docs-abstract.md"
-output_schema = "flow/source_knowledge/schemas/docs-abstract.json"
-output = "source-knowledge/state/docs/abstracts/${iteration.id}.json"
-overwrite_output = false
-workspace_access = "none"
-response_format = "json"
-[steps.output_validator]
-path = "flow/source_knowledge/validate_output.py"
-args = ["docs-abstract"]
-retries = 2
-timeout_seconds = 30
-[steps.tool_policy]
-allowed_tools = []
-[steps.vars]
-task = "${item}"
+id = "outline"
+flow = "flow/source_knowledge/documentation/outline.toml"
 
 [[steps]]
 id = "publish"
