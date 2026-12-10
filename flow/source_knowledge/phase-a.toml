@@ -18,6 +18,9 @@ path = "flow/source_knowledge/pipeline.py"
 # Each list option accepts zero or more values.
 # Example: "--source-files", "pom.xml", "README.md",
 # Example: "--exclude", "src/test/resources",
+# Optional smaller chunks for dense source / model timeouts:
+# "--max-chunk-chars", "5000", "--max-chunk-lines", "90",
+# Defaults: 10000 characters and 180 lines.
 args = [
     "inventory",
     "--source-roots", "src",

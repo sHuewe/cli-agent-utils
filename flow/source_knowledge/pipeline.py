@@ -56,12 +56,13 @@ SKIP = {".cli-agent", ".git", ".svn", ".hg", ".venv", "venv", "node_modules",
         ".idea", ".vscode", "target", "dist", "build", "coverage",
         "source-knowledge", "okf-generated", "docs-generated", "okf-v4", "okf-batched",
         "okf-batched-generated-v3"}
-DEFAULT = {"source_roots": ["src"], "source_files": [], "exclude": [], "include": [], "module_depth": 2,
-           "dependency_mode": "module", "language": "en", "document_layout": "single",
-           "encodings": {}}
-MAX_FILE = 2_000_000
 MAX_CHUNK = 10_000
 MAX_LINES = 180
+CHUNK_DEFAULTS = {"max_chunk_chars": MAX_CHUNK, "max_chunk_lines": MAX_LINES}
+DEFAULT = {"source_roots": ["src"], "source_files": [], "exclude": [], "include": [], "module_depth": 2,
+           "dependency_mode": "module", "language": "en", "document_layout": "single",
+           "encodings": {}, **CHUNK_DEFAULTS}
+MAX_FILE = 2_000_000
 SUPPORTED_ENCODINGS = {"utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be",
                        "utf-32", "utf-32-le", "utf-32-be", "cp1252", "iso8859-1"}
 
@@ -164,6 +165,9 @@ def normalize_config(user):
         validate_source_path(entry)
     if type(cfg["module_depth"]) is not int or not 1 <= cfg["module_depth"] <= 8:
         raise ValueError("Invalid module_depth.")
+    for field, maximum in CHUNK_DEFAULTS.items():
+        if type(cfg[field]) is not int or not 1 <= cfg[field] <= maximum:
+            raise ValueError(f"Invalid {field}: expected an integer in 1..{maximum}.")
     if cfg["dependency_mode"] not in ("module", "global") or cfg["document_layout"] not in ("single", "multi"):
         raise ValueError("Invalid dependency_mode/document_layout.")
     if not isinstance(cfg["language"], str) or not 1 <= len(cfg["language"]) <= 40:
@@ -467,12 +471,16 @@ def extraction_versions(previous):
     return version
 
 
-def chunks(lines):
+def chunks(lines, *, max_chars=MAX_CHUNK, max_lines=MAX_LINES):
+    # Preserve the original boundaries and keys with the default limits.
+    # The character budget includes an estimated 10 characters per line
+    # for numbering and separators, as in the original implementation.
     start, size, batch = 1, 0, []
     for n, line in enumerate(lines, 1):
-        if len(line) > MAX_CHUNK:
-            raise ValueError(f"Source line {n} exceeds chunk limit; split/exclude explicitly.")
-        if batch and (len(batch) == MAX_LINES or size + len(line) + 10 > MAX_CHUNK):
+        if len(line) > max_chars:
+            raise ValueError(f"Source line {n} exceeds chunk limit ({max_chars} characters); "
+                             "increase --max-chunk-chars or split/exclude explicitly.")
+        if batch and (len(batch) >= max_lines or size + len(line) + 10 > max_chars):
             yield start, n-1, batch
             start, size, batch = n, 0, []
         batch.append(line)
@@ -499,7 +507,8 @@ def inventory(workspace, cfg=None):
     previous = load(workspace, STATE + "/a.json") if previous_path.exists() else {}
     version = extraction_versions(previous)
     for p, (sha, lines, encoding) in scanned.items():
-        for start, end, content in chunks(lines):
+        for start, end, content in chunks(lines, max_chars=cfg["max_chunk_chars"],
+                                          max_lines=cfg["max_chunk_lines"]):
             text = "\n".join(f"{n}: {line}" for n, line in enumerate(content, start)) + "\n"
             raw = text.encode("utf-8")
             payload = {"path": p, "start": start, "end": end, "source_sha256": sha,
@@ -524,7 +533,9 @@ def inventory_config(workspace):
         raise ValueError("Unsupported inventory; rerun Phase A.")
     stored = a.get("config")
     cfg = normalize_config(stored)
-    if cfg != stored:
+    # Old v4 inventories predate the optional chunk limits. Missing limits
+    # mean the original defaults, not values from current project config.
+    if cfg != {**CHUNK_DEFAULTS, **stored}:
         raise ValueError("Inventory configuration is incomplete or invalid; rerun Phase A.")
     return a, cfg
 
@@ -1127,6 +1138,10 @@ def main():
     for field in ("source_roots", "source_files", "exclude", "include"):
         parser.add_argument("--"+field.replace("_", "-"), nargs="*", default=None)
     parser.add_argument("--module-depth", type=int)
+    parser.add_argument("--max-chunk-chars", type=int,
+                        help="Maximum source chunk character budget (default 10000).")
+    parser.add_argument("--max-chunk-lines", type=int,
+                        help="Maximum source lines per chunk (default 180).")
     parser.add_argument("--dependency-mode", choices=("module", "global"))
     parser.add_argument("--language")
     parser.add_argument("--document-layout", choices=("single", "multi"))

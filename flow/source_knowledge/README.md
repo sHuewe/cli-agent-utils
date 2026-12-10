@@ -214,6 +214,33 @@ After changing source scope or upgrading from older inventory versions, rerun Ph
 then the remaining phases. Old `source_roots: ["."]` configurations must be
 replaced with named directories and/or explicit files.
 
+### Chunk sizing for extraction timeouts
+
+For dense source or models that time out on individual extraction requests,
+add the following optional arguments to the Phase A `args` list:
+
+```toml
+    "--max-chunk-chars", "5000",
+    "--max-chunk-lines", "90",
+```
+
+Defaults remain 10,000 characters and 180 lines; supported integer ranges
+are 1–10,000 and 1–180 respectively. The character budget uses the existing
+source length plus an estimated 10 characters per line for numbering.
+A physical source line longer than the selected character limit fails
+explicitly; raise the limit or split/exclude that line/file. Source line
+numbers are never truncated or renumbered. Smaller chunks increase the
+number of calls, but reduce extraction and review context per call.
+
+Rerun Phase A, then B–C and the desired D–E branch. The effective limits
+are persisted in inventory v4 and used by later phases, not read from the
+current TOML. Old v4 inventories without the new fields use the original
+defaults. Task keys depend on actual chunk boundaries/content and source
+fingerprints, not the configured limits themselves: unchanged chunks and
+existing review checkpoints remain reusable. No checkpoint deletion is
+required. Legacy JSON config also accepts `max_chunk_chars` and
+`max_chunk_lines`; explicit Phase A arguments take precedence.
+
 Additional Phase A arguments: `--module-depth`, `--dependency-mode`,
 `--language`, `--document-layout` and `--encodings` (a JSON object string).
 Optional legacy `source-knowledge.json` settings remain supported for options
