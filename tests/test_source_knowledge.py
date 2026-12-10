@@ -509,12 +509,15 @@ def test_phase_a_static_script_arguments_are_authoritative(tmp_path):
                            "--source-roots","backend/src","frontend/src",
                            "--source-files","pom.xml",
                            "--exclude","backend/src/generated","--include",
-                           "--language","de","--document-layout","multi"],
+                           "--language","de","--document-layout","multi",
+                           "--max-chunk-chars","5000","--max-chunk-lines","90"],
                           cwd=tmp_path,input="{}",text=True,capture_output=True,check=True)
     a=json.loads(result.stdout)
     assert set(a["files"])=={"backend/src/App.java","frontend/src/app.ts","pom.xml"}
     assert a["config"]["language"]=="de"
     assert a["config"]["document_layout"]=="multi"
+    assert a["config"]["max_chunk_chars"]==5000
+    assert a["config"]["max_chunk_lines"]==90
     write(tmp_path,p.STATE+"/a.json",a)
     (tmp_path/p.CONFIG).unlink()
     result=subprocess.run([sys.executable,str(ROOT/"pipeline.py"),"scan-tasks"],
@@ -827,3 +830,54 @@ def test_bounded_chapter_partition_and_section_order(tmp_path):
     assert doc.count('<a id="s-')==53
     assert doc.count("Reviewed body.")==53
     assert "](#s-" not in doc
+
+
+@pytest.mark.parametrize("field,value", [
+    ("max_chunk_chars", 0), ("max_chunk_chars", 10001),
+    ("max_chunk_lines", 181), ("max_chunk_lines", -1),
+    ("max_chunk_lines", True), ("max_chunk_chars", "5000"),
+])
+def test_invalid_chunk_limits(field, value):
+    with pytest.raises(ValueError, match=field):
+        p.normalize_config({field: value})
+
+
+def test_configurable_chunk_boundaries_and_checkpoint_reuse(tmp_path):
+    write(tmp_path, "src/large.py", "".join(f"line_{i:03d} = 1\n" for i in range(190)))
+    write(tmp_path, "src/small.py", "x = 1\n")
+    default = p.inventory(tmp_path)
+    assert default["config"]["max_chunk_chars"] == 10000
+    assert default["config"]["max_chunk_lines"] == 180
+    assert [(t["start"], t["end"]) for t in default["tasks"] if t["path"] == "src/large.py"] == [(1,180),(181,190)]
+    write(tmp_path,p.STATE+"/a.json",default)
+    write(tmp_path,p.CONFIG,{"max_chunk_lines":90,"max_chunk_chars":5000})
+    assert p.current_a(tmp_path) == default
+    reduced = p.inventory(tmp_path)
+    large = [t for t in reduced["tasks"] if t["path"] == "src/large.py"]
+    assert [(t["start"],t["end"]) for t in large] == [(1,90),(91,180),(181,190)]
+    # The trailing chunk and the small file are byte-identical.
+    assert next(t for t in default["tasks"] if t["path"]=="src/large.py" and t["start"]==181) == large[-1]
+    assert next(t for t in default["tasks"] if t["path"]=="src/small.py") == next(t for t in reduced["tasks"] if t["path"]=="src/small.py")
+    write(tmp_path,p.STATE+"/a.json",reduced)
+    (tmp_path/p.CONFIG).unlink()
+    assert p.current_a(tmp_path)==reduced
+    assert p.load(tmp_path,p.STATE+"/a.json")["config"]["max_chunk_lines"]==90
+
+
+def test_chunk_character_budget_and_long_line():
+    lines = ["x"*40]*5
+    assert [(a,b) for a,b,_ in p.chunks(lines,max_chars=100,max_lines=180)] == [(1,2),(3,4),(5,5)]
+    with pytest.raises(ValueError,match="exceeds chunk limit"):
+        list(p.chunks(["x"*101],max_chars=100))
+
+
+def test_legacy_inventory_without_chunk_settings_is_reusable(tmp_path):
+    a=seed(tmp_path)
+    for field in p.CHUNK_DEFAULTS:
+        del a["config"][field]
+    write(tmp_path,p.STATE+"/a.json",a)
+    assert p.current_a(tmp_path)==a
+    regenerated=p.inventory(tmp_path)
+    assert regenerated["tasks"]==a["tasks"]
+    assert regenerated["fingerprint"]==a["fingerprint"]
+    assert regenerated["config"]["max_chunk_chars"]==10000
