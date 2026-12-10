@@ -123,7 +123,7 @@ def test_system_prompt_roles_are_scoped_to_model_steps():
         "phase-c.toml": {"group": "topics"},
         "okf/phase-e.toml": {"write": "write-okf", "review": "review-okf"},
         "documentation/phase-e.toml": {"write": "write-docs", "review": "review-docs"},
-        "documentation/republish.toml": {"chapters": "structure-docs", "abstract": "structure-docs"},
+        "documentation/outline.toml": {"chapters": "structure-docs", "abstract": "structure-docs"},
     }
     for path in ROOT.rglob("*.toml"):
         flow = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -704,7 +704,7 @@ def test_transport_compatibility_only_reverses_known_prompt_changes(tmp_path,mon
 
 
 def test_structured_republication_preserves_single_layout_plan_and_reviews(tmp_path):
-    from documentation_structure import prepare
+    from documentation_structure import prepare, prepare_abstracts
     k,t=audience_ready(tmp_path)
     planned=p.plan(tmp_path,"docs",k,t)
     assert planned["layout"]=="single"
@@ -729,10 +729,11 @@ def test_structured_republication_preserves_single_layout_plan_and_reviews(tmp_p
             "title":"Lifecycle", "description":"Covers lifecycle responsibilities and behavior.",
             "topic_ids":task["topic_ids"],
         }]})
-    abstract=tasks["abstracts"][0]
+    abstract=prepare_abstracts(tmp_path, k,t,planned)[0]
     write(tmp_path,f"{p.STATE}/docs/abstracts/{abstract['key']}.json",{
         "project":"The software provides functions for controlling the documented lifecycle.",
-        "views":[{"view":view,"abstract":"Describes the evidenced lifecycle functions and their responsibilities."}
+        "views":[{"view":view,"abstract":"Describes the evidenced lifecycle functions and their responsibilities.",
+                  "chapter_ids":abstract["chapter_ids"][view]}
                  for view in abstract["views"]],
     })
     for action in ("docs-chapters","docs-abstract"):
@@ -751,35 +752,38 @@ def test_structured_republication_preserves_single_layout_plan_and_reviews(tmp_p
     f,d=planned["tasks"]
     for task,other in ((f,d),(d,f)):
         doc=(target/f"{task['view']}-documentation.md").read_text(encoding="utf-8")
-        assert "## Abstract" in doc
+        assert "## Overview" in doc
         assert "## Contents" in doc
-        assert "## Capabilities and behavior" in doc
+        assert "## Lifecycle" in doc
         assert f'### {task["title"]}' in doc
         assert "#### Details" in doc
         assert "~~~python\n### literal\n~~~" in doc
         assert f'<a id="{task["id"]}"></a>' in doc
         assert f'({other["view"]}-documentation.md#{other["id"]})' in doc
-        assert f'](#{task["id"]})' not in doc.split("## Capabilities and behavior")[0]
+        assert f'](#{task["id"]})' not in doc.split("## Lifecycle")[0]
     write(tmp_path,"source-knowledge/docs/manual.md","manual")
     with pytest.raises(ValueError,match="manually changed"):
         p.run(tmp_path,"publish-structured-docs","docs")
 
 
 def test_bounded_chapter_partition_and_section_order(tmp_path):
-    from documentation_structure import prepare, validate_chapters, read_structure, render
+    from documentation_structure import prepare, prepare_abstracts, validate_chapters, validate_abstract, read_structure, render
     items=[{"id":f"i-{i}","statement":f"Verified feature number {i} is available."}
            for i in range(53)]
     topics={"topics":[{"id":f"t-{i}","title":f"Feature {i:03}",
-                       "view":"functional","category":"behavior","item_ids":[f"i-{i}"],
+                       "view":"functional","category":("behavior" if i % 2 else "configuration"),"item_ids":[f"i-{i}"],
                        "related":[]} for i in range(53)]}
     planned={"language":"en","tasks":[{"id":f"s-{i}","topic":f"t-{i}",
                                       "title":f"Feature {i:03}","view":"functional",
-                                      "category":"behavior","path":"documentation.md"} for i in range(53)]}
+                                      "category":("behavior" if i % 2 else "configuration"),"path":"documentation.md"} for i in range(53)]}
     knowledge={"items":items}
     tasks=prepare(tmp_path,knowledge,topics,planned)
     assert sum(len(t["topic_ids"]) for t in tasks["chapters"])==53
     assert all(len(t["topic_ids"])<=24 for t in tasks["chapters"])
+    assert any(len({row["category"] for row in p.load(tmp_path, task["payload"])["topics"]}) > 1
+               for task in tasks["chapters"])
     order=[]
+    by_chapter={}
     for task in tasks["chapters"]:
         ids=list(reversed(task["topic_ids"]))
         n=task["min_groups"]
@@ -792,6 +796,7 @@ def test_bounded_chapter_partition_and_section_order(tmp_path):
             chapters.append({"title":f"Feature group {i+1}","description":"Describes related verified feature behavior.",
                              "topic_ids":chunk})
             order.extend(chunk)
+            by_chapter[p.key("chapter", ["functional", sorted(chunk)])] = chunk
         decision={"chapters":chapters}
         validate_chapters(decision,task)
         write(tmp_path,f"{p.STATE}/docs/chapters/{task['key']}.json",decision)
@@ -799,18 +804,24 @@ def test_bounded_chapter_partition_and_section_order(tmp_path):
         broken["chapters"][0]["topic_ids"][0]="unknown"
         with pytest.raises(ValueError,match="partition mismatch"):
             validate_chapters(broken,task)
-    abstract=tasks["abstracts"][0]
-    write(tmp_path,f"{p.STATE}/docs/abstracts/{abstract['key']}.json",{
-        "project":"The verified software provides multiple documented functional features.",
-        "views":[{"view":"functional","abstract":"Describes the behavior of the verified functional features."}],
-    })
+    abstract=prepare_abstracts(tmp_path,knowledge,topics,planned)[0]
+    chapter_order=list(reversed(abstract["chapter_ids"]["functional"]))
+    decision={"project":"The verified software provides multiple documented functional features.",
+              "views":[{"view":"functional","abstract":"Describes the behavior of the verified functional features.",
+                        "chapter_ids":chapter_order}]}
+    validate_abstract(decision,abstract)
+    broken={**decision,"views":[{**decision["views"][0],"chapter_ids":chapter_order[:-1]}]}
+    with pytest.raises(ValueError,match="partition mismatch"):
+        validate_abstract(broken,abstract)
+    write(tmp_path,f"{p.STATE}/docs/abstracts/{abstract['key']}.json",decision)
+    order=[ident for chapter in chapter_order for ident in by_chapter[chapter]]
     structure=read_structure(tmp_path,knowledge,topics,planned)
     sections=[(task,"Reviewed body.\n\n### Details","- source.py:1–2") for task in planned["tasks"]]
     docs=render(sections,structure,lambda task: [])
     assert "technical-documentation.md" not in docs
     doc=docs["functional-documentation.md"].decode()
-    assert "### Feature group" in doc
-    assert "##### Details" in doc
+    assert "## Feature group" in doc
+    assert "#### Details" in doc
     positions=[doc.index(f'<a id="s-{ident[2:]}"></a>') for ident in order]
     assert positions==sorted(positions)
     assert doc.count('<a id="s-')==53

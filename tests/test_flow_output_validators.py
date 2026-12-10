@@ -32,6 +32,7 @@ def reject(root, folder, mode, task, output, message):
     (OKF, ["phase-b.toml", "phase-c.toml"]),
     (SOURCE, ["phase-a.toml", "phase-b.toml", "phase-c.toml",
               "documentation/phase-d.toml", "documentation/phase-e.toml", "documentation/republish.toml",
+              "documentation/outline.toml",
               "okf/phase-d.toml", "okf/phase-e.toml"]),
 ])
 def test_every_json_model_step_has_validator(folder, names):
@@ -187,10 +188,19 @@ def test_documentation_structure_validator_subprocesses(tmp_path):
     assert verdict(tmp_path,SOURCE,"docs-chapters",task,output)=={"valid":True}
     output["chapters"][0]["topic_ids"][0]="t1"
     reject(tmp_path,SOURCE,"docs-chapters",task,output,"partition mismatch")
-    task={"views":["functional","technical"]}
+    task={"views":["functional","technical"],
+          "chapter_ids":{"functional":["f1","f2"],"technical":["t1"]}}
     output={"project":"The verified software provides documented lifecycle functions.",
-            "views":[{"view":view,"abstract":"Describes the verified lifecycle functions and responsibilities."}
+            "views":[{"view":view,"abstract":"Describes the verified lifecycle functions and responsibilities.",
+                      "chapter_ids":list(reversed(task["chapter_ids"][view]))}
                      for view in task["views"]]}
     assert verdict(tmp_path,SOURCE,"docs-abstract",task,output)=={"valid":True}
+    for ids in (["f1"], ["f1","f1"], ["f1","t1"], ["f1","unknown"]):
+        invalid=deepcopy(output)
+        invalid["views"][0]["chapter_ids"]=ids
+        reject(tmp_path,SOURCE,"docs-abstract",task,invalid,"partition mismatch")
+    invalid=deepcopy(output)
+    del invalid["views"][0]["chapter_ids"]
+    reject(tmp_path,SOURCE,"docs-abstract",task,invalid,"ordered chapter IDs")
     output["views"].pop()
     reject(tmp_path,SOURCE,"docs-abstract",task,output,"partition mismatch")

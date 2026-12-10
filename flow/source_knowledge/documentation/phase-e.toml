@@ -72,7 +72,8 @@ allowed_tools = []
 [steps.vars]
 task = "${item}"
 
-# Standalone continuation for reusing all previously reviewed sections.
+# Reuse Phase D's outline decisions (or recreate missing decisions for legacy runs)
+# and publish independently reviewed sections in global reading order.
 [[steps]]
 id = "publish"
 flow = "flow/source_knowledge/documentation/republish.toml"

@@ -1106,12 +1106,13 @@ def run(workspace, action, mode=None, *, cfg=None, review_round=None):
     if action in ("docs-chapters", "docs-abstract", "publish-structured-docs"):
         if mode != "docs":
             raise ValueError("Documentation structure requires docs mode.")
-        from documentation_structure import prepare, read_structure
+        from documentation_structure import prepare, prepare_abstracts, read_structure
         if action == "publish-structured-docs":
             structure = read_structure(workspace, knowledge, topics, planned)
             return publish(workspace,mode,knowledge,topics,planned,structure=structure)
-        tasks = prepare(workspace, knowledge, topics, planned)
-        return {"tasks": tasks["chapters" if action == "docs-chapters" else "abstracts"]}
+        if action == "docs-abstract":
+            return {"tasks": prepare_abstracts(workspace, knowledge, topics, planned)}
+        return {"tasks": prepare(workspace, knowledge, topics, planned)["chapters"]}
     raise ValueError("Unknown action.")
 
 

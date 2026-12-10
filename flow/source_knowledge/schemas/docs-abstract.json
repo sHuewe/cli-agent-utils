@@ -19,7 +19,8 @@
         "additionalProperties": false,
         "required": [
           "view",
-          "abstract"
+          "abstract",
+          "chapter_ids"
         ],
         "properties": {
           "view": {
@@ -32,6 +33,16 @@
             "type": "string",
             "minLength": 40,
             "maxLength": 1000
+          },
+          "chapter_ids": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 100
+            }
           }
         }
       },

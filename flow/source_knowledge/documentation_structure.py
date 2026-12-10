@@ -1,7 +1,7 @@
-"""Publication-only, bounded chapter planning for human documentation.
+"""Semantic outline planning and publication for human documentation.
 
-Section tasks and review keys belong to the existing plan. This module only
-orders reviewed sections and adds audience-specific navigation and abstracts.
+The outline is independent of section generation/review keys. Knowledge
+categories are hints, not chapter boundaries.
 """
 from __future__ import annotations
 
@@ -10,22 +10,10 @@ import re
 
 import pipeline as p
 
-REVISION = "source.docs-outline.v1"
+REVISION = "source.docs-outline.v2"
 BATCH = 24
 MAX_TOPICS = 16
 MIN_TOPICS = 3
-
-CATEGORY_TITLES = {
-    "architecture": "Architecture",
-    "behavior": "Capabilities and behavior",
-    "interface": "Interfaces and integration",
-    "configuration": "Configuration",
-    "data": "Data and information model",
-    "workflow": "Workflows and processes",
-    "security": "Security",
-    "operations": "Operations and deployment",
-    "constraint": "Constraints and limitations",
-}
 
 
 def _text(value, lo, hi, field):
@@ -75,7 +63,7 @@ def _row(topic, items):
     # Deterministic bounded evidence samples, not all section bodies.
     sampled = [items[i]["statement"][:240] for i in ids[:2]]
     return {"id": topic["id"], "title": topic["title"],
-            "related": topic["related"], "examples": sampled}
+            "category": topic["category"], "related": topic["related"], "examples": sampled}
 
 
 def _task(workspace, kind, metadata, payload):
@@ -83,6 +71,7 @@ def _task(workspace, kind, metadata, payload):
         "revision": REVISION,
         "prompt": p.digest(p.prompt_contract_bytes(p.ROOT / f"prompts/{kind}.md")),
         "schema": p.digest(p.prompt_contract_bytes(p.ROOT / f"schemas/{kind}.json")),
+        "system": p.digest(p.prompt_contract_bytes(p.ROOT / "system/structure-docs.md")),
     })
     ident = p.key(kind, [metadata, payload, version])
     return {"key": ident, **metadata,
@@ -90,45 +79,70 @@ def _task(workspace, kind, metadata, payload):
 
 
 def prepare(workspace, knowledge, topics, planned):
+    """Prepare bounded semantic chapter tasks across categories, per audience."""
     items = {i["id"]: i for i in knowledge["items"]}
     expected = {task["topic"] for task in planned["tasks"]}
     groups = defaultdict(list)
     for topic in sorted(topics["topics"], key=p.topic_order):
         if topic["id"] in expected:
-            groups[topic["view"], topic["category"]].append(_row(topic, items))
+            groups[topic["view"]].append(_row(topic, items))
     _partition([r["id"] for rows in groups.values() for r in rows], expected, "Outline")
     chapters = []
-    overview = []
-    views = []
     for view in p.VIEW_TITLES:
-        for category in p.VIEW_CATEGORIES[view]:
-            rows = groups[view, category]
-            if not rows:
-                continue
-            if view not in views:
-                views.append(view)
-            # Sample different positions to include broad project information.
-            positions = sorted({0, len(rows)//2, len(rows)-1})
-            overview.append({"view": view, "category": category,
-                             "topics": [{"title": rows[i]["title"],
-                                         "evidence": rows[i]["examples"][:1]}
-                                        for i in positions]})
-            for batch in _batches(rows):
-                size = len(batch)
-                minimum = (size + MAX_TOPICS - 1) // MAX_TOPICS
-                maximum = max(minimum, (size + 7) // 8)
-                metadata = {"view": view, "category": category,
-                            "topic_ids": [r["id"] for r in batch],
-                            "min_groups": minimum, "max_groups": maximum,
-                            "min_topics": min(MIN_TOPICS, size), "max_topics": MAX_TOPICS}
-                payload = {"language": planned["language"], "category": category,
-                           "view": view, "topics": batch}
-                chapters.append(_task(workspace, "docs-chapters", metadata, payload))
-    abstracts = []
-    if views:
-        abstracts.append(_task(workspace, "docs-abstract", {"views": views}, {
-            "language": planned["language"], "coverage": overview}))
-    return {"chapters": chapters, "abstracts": abstracts}
+        rows = groups[view]
+        if not rows:
+            continue
+        for batch in _batches(rows):
+            size = len(batch)
+            minimum = (size + MAX_TOPICS - 1) // MAX_TOPICS
+            maximum = max(minimum, (size + 7) // 8)
+            metadata = {"view": view, "topic_ids": [r["id"] for r in batch],
+                        "min_groups": minimum, "max_groups": maximum,
+                        "min_topics": min(MIN_TOPICS, size), "max_topics": MAX_TOPICS}
+            payload = {"language": planned["language"], "view": view, "topics": batch}
+            chapters.append(_task(workspace, "docs-chapters", metadata, payload))
+    return {"chapters": chapters}
+
+
+def read_chapters(workspace, tasks):
+    chapters = defaultdict(list)
+    for task in tasks["chapters"]:
+        decision = p.load(workspace, f"{p.STATE}/docs/chapters/{task['key']}.json")
+        validate_chapters(decision, task)
+        for chapter in decision["chapters"]:
+            ident = p.key("chapter", [task["view"], sorted(chapter["topic_ids"])])
+            chapters[task["view"]].append({**chapter, "id": ident})
+    return chapters
+
+
+def prepare_abstracts(workspace, knowledge, topics, planned):
+    """Provide one compact, global outline: every chapter is represented.
+
+    This is deliberately chapter-level rather than an unbounded prompt with
+    all section bodies or Knowledge Items.
+    """
+    chapters = read_chapters(workspace, prepare(workspace, knowledge, topics, planned))
+    if not chapters:
+        return []
+    items = {i["id"]: i for i in knowledge["items"]}
+    rows = {t["id"]: _row(t, items) for t in topics["topics"]}
+    coverage = []
+    for view in p.VIEW_TITLES:
+        for chapter in chapters.get(view, []):
+            members = chapter["topic_ids"]
+            positions = sorted({0, len(members)//2, len(members)-1})
+            coverage.append({
+                "view": view, "id": chapter["id"], "title": chapter["title"],
+                "description": chapter["description"],
+                "examples": [{"title": rows[members[i]]["title"],
+                              "evidence": rows[members[i]]["examples"][:1]}
+                             for i in positions],
+            })
+    views = [v for v in p.VIEW_TITLES if chapters.get(v)]
+    metadata = {"views": views,
+                "chapter_ids": {v: [c["id"] for c in chapters[v]] for v in views}}
+    return [_task(workspace, "docs-abstract", metadata,
+                  {"language": planned["language"], "coverage": coverage})]
 
 
 def validate_chapters(output, task):
@@ -160,32 +174,37 @@ def validate_abstract(output, task):
     _text(output["project"], 40, 1000, "Project abstract")
     ids = []
     for row in output["views"]:
-        if not isinstance(row, dict) or set(row) != {"view", "abstract"}:
-            raise ValueError("Expected view and abstract.")
+        if not isinstance(row, dict) or set(row) != {"view", "abstract", "chapter_ids"}:
+            raise ValueError("Expected view, abstract and ordered chapter IDs.")
         _text(row["abstract"], 40, 1000, "View abstract")
-        ids.append(row["view"])
+        view = row["view"]
+        if not isinstance(view, str) or view not in task["chapter_ids"] or not isinstance(row["chapter_ids"], list):
+            raise ValueError("Unknown view or invalid chapter IDs.")
+        _partition(row["chapter_ids"], task["chapter_ids"][view], "Chapter order")
+        ids.append(view)
     _partition(ids, task["views"], "Abstract view")
     return output
 
 
 def read_structure(workspace, knowledge, topics, planned):
-    tasks = prepare(workspace, knowledge, topics, planned)
-    chapters = defaultdict(list)
-    for task in tasks["chapters"]:
-        decision = p.load(workspace, f"{p.STATE}/docs/chapters/{task['key']}.json")
-        validate_chapters(decision, task)
-        chapters[task["view"], task["category"]].extend(decision["chapters"])
-    if not tasks["abstracts"]:
+    chapters = read_chapters(workspace, prepare(workspace, knowledge, topics, planned))
+    abstracts = prepare_abstracts(workspace, knowledge, topics, planned)
+    if not abstracts:
         return {"chapters": {}, "project": "", "views": {}}
-    task = tasks["abstracts"][0]
+    task = abstracts[0]
     abstract = p.load(workspace, f"{p.STATE}/docs/abstracts/{task['key']}.json")
     validate_abstract(abstract, task)
-    return {"chapters": chapters, "project": abstract["project"].strip(),
-            "views": {row["view"]: row["abstract"].strip() for row in abstract["views"]}}
+    lookup = {c["id"]: c for group in chapters.values() for c in group}
+    return {
+        "chapters": {row["view"]: [lookup[i] for i in row["chapter_ids"]]
+                     for row in abstract["views"]},
+        "project": abstract["project"].strip(),
+        "views": {row["view"]: row["abstract"].strip() for row in abstract["views"]},
+    }
 
 
 def render(sections, structure, links_for):
-    """Render two documents, preserving existing section anchors and bodies."""
+    """Render a project overview and audience documents with semantic H2 chapters."""
     documents = defaultdict(list)
     by_topic = defaultdict(list)
     for task, body, refs in sections:
@@ -200,40 +219,31 @@ def render(sections, structure, links_for):
             continue
         path = view + "-documentation.md"
         abstract = structure["views"][view]
-        root.append(f"- [{title}]({path}) – {abstract}")
-        toc = ["# " + title, "", "## Abstract", "", abstract, "", "## Contents", ""]
+        root.append(f"### [{title}]({path})")
+        root.extend(["", abstract, ""])
+        toc = ["# " + title, "", "## Overview", "", abstract, "", "## Contents", ""]
         body_parts = []
-        for category in p.VIEW_CATEGORIES[view]:
-            chapters = structure["chapters"].get((view, category), [])
-            if not chapters:
-                continue
-            anchor = p.key("chapter", [view, category])
-            name = CATEGORY_TITLES[category]
-            toc.append(f"- [{p.label(name)}](#{anchor})")
-            body_parts.append(f'<a id="{anchor}"></a>\n## {name}')
-            for chapter in chapters:
-                nested = len(chapters) > 1
-                chapter_title = chapter["title"].strip()
-                if nested:
-                    subanchor = p.key("subchapter", [view, category, chapter["topic_ids"]])
-                    toc.append(f"  - [{p.label(chapter_title)}](#{subanchor})")
-                    body_parts.append(f'<a id="{subanchor}"></a>\n### {chapter_title}')
-                body_parts.append(chapter["description"].strip())
-                for ident in chapter["topic_ids"]:
-                    for task, body, refs in by_topic[ident]:
-                        if task["view"] != view or task["category"] != category or task["id"] in seen:
-                            raise ValueError("Invalid or duplicate section in documentation structure.")
-                        seen.add(task["id"])
-                        level = 4 if nested else 3
-                        for _ in range(level - 2):
-                            body = p.demote_headings(body)
-                        section = (f'<a id="{task["id"]}"></a>\n'
-                                   f'{"#"*level} {task["title"]}\n\n{body}\n\n'
-                                   f'{"#"*(level+1)} Source references\n\n{refs}')
-                        links = links_for(task)
-                        if links:
-                            section += f'\n\n{"#"*(level+1)} Related sections\n\n' + "\n".join(links)
-                        body_parts.append(section)
+        for chapter in structure["chapters"][view]:
+            anchor = chapter["id"]
+            name = chapter["title"].strip()
+            description = chapter["description"].strip()
+            root.append(f"- [{p.label(name)}]({path}#{anchor})")
+            toc.append(f"- [{p.label(name)}](#{anchor}) – {description}")
+            body_parts.append(f'<a id="{anchor}"></a>\n## {name}\n\n{description}')
+            for ident in chapter["topic_ids"]:
+                for task, body, refs in by_topic[ident]:
+                    if task["view"] != view or task["id"] in seen:
+                        raise ValueError("Invalid or duplicate section in documentation structure.")
+                    seen.add(task["id"])
+                    body = p.demote_headings(body)
+                    section = (f'<a id="{task["id"]}"></a>\n'
+                               f'### {task["title"]}\n\n{body}\n\n'
+                               f'#### Source references\n\n{refs}')
+                    links = links_for(task)
+                    if links:
+                        section += '\n\n#### Related sections\n\n' + "\n".join(links)
+                    body_parts.append(section)
+        root.append("")
         files[path] = ("\n".join(toc) + "\n\n" + "\n\n".join(body_parts) + "\n").encode("utf-8")
     if seen != {task["id"] for task, _, _ in sections}:
         raise ValueError("Documentation outline does not cover every reviewed section.")
