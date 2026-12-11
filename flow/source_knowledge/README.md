@@ -117,16 +117,15 @@ with the same 3–5 sentence evidence-grounded project introduction as the
 index, explaining what the software does and its practical purpose. A separate
 view-specific overview follows, then a compact table of contents listing semantic chapters
 with descriptions, and topic subsections. Category is a hint, not a chapter
-boundary. Topic organization uses bounded batches of at most 24 existing topics
-per audience, with 3–16 topics per chapter (fewer for small views). Partial
-abstract tasks each summarize at most six chapters of one audience and assign
-each chapter a common reading stage (foundations through operations). Python
-combines every chapter by stage, preserving local order within batches and
-deterministic batch order within stages. A separate introduction task uses
-at most eight partial summaries of 400 characters per view (evenly spaced
-representatives for very large documents), without chapter IDs. This bounds
-the model context and output size independently of project size. Sampling
-affects only the prose introduction, not coverage of published chapters.
+boundary. The global outline uses bounded topic summaries (24 topics per
+call), up to two hierarchical reduction levels (12 summaries per call), and
+one ordered chapter catalog per audience. The catalog is fixed before topics
+are assigned in independent batches. All batches see the same catalog; each
+topic must be assigned exactly once. Empty chapters are omitted. Descriptions
+are generated from representative assigned topics, and the final abstract
+sees compact descriptions of every nonempty chapter. The catalog's reading
+order is preserved. No per-chapter topic count limit applies to the global
+assignment.
 The root index
 links directly to chapters in both views. Existing reviewed section bodies,
 IDs and source references are preserved; relative cross-document links are
@@ -252,9 +251,9 @@ existing review checkpoints remain reusable. No checkpoint deletion is
 required. Legacy JSON config also accepts `max_chunk_chars` and
 `max_chunk_lines`; explicit Phase A arguments take precedence.
 
-### Chapter sizing for documentation outline timeouts
+### Legacy chapter sizing (old outline actions only)
 
-Add optional arguments to the Phase A `args` list (these affect only
+For legacy callers of the old outline actions, add optional arguments to the Phase A `args` list (these affect only
 documentation chapter planning, not source extraction or section generation):
 
 ```toml
@@ -357,3 +356,30 @@ phase with `--delete-invalid-checkpoints` (alias
 `--delete-invalide-checkpoints`). A validator crash is not a rejected result.
 Final cross-task, source integrity and publication checks still run.
 Phase B's explicit unresolved extraction review remains a valid finding for its existing targeted review rounds. Phase E requires a publishable section/review; unresolved reviews cannot be published.
+
+
+### Global outline configuration (current documentation flow)
+
+Create the optional file `flow/source_knowledge/documentation/config.toml`:
+
+```toml
+[chapters]
+batch_size = 12
+evidence_samples = 1
+evidence_chars = 120
+max_chapters = 12
+```
+
+These are the defaults. Ranges: batch_size 1–24, evidence_samples 1–2,
+evidence_chars 1–240, max_chapters 1–16 per audience. Settings are read
+directly by all global outline actions. Changing only assignment batch
+size or evidence does not invalidate the global design checkpoints.
+No Phase A rerun is necessary. Phase A chapter options are retained for
+legacy outline actions, not used by the new global flow. Existing
+section plans, drafts and reviews remain compatible. The new checkpoint
+namespace is `state/docs/global/`. On the first republish after upgrading,
+global outline decisions are generated once; old local outlines are not
+used. Two reduction levels support up to 41,472 topics per audience;
+larger projects fail explicitly instead of silently sampling the global
+design input. Summaries necessarily compress detail; chapter descriptions
+use up to 12 representative assigned topics, while every topic is published.

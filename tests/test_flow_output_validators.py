@@ -205,3 +205,14 @@ def test_documentation_structure_validator_subprocesses(tmp_path):
     assert verdict(tmp_path,SOURCE,"docs-abstract",task,output)=={"valid":True}
     output["views"].pop()
     reject(tmp_path,SOURCE,"docs-abstract",task,output,"partition mismatch")
+
+
+def test_global_outline_validator_subprocesses(tmp_path):
+    task={"topic_ids":["t1","t2"],"chapter_ids":["c01","c02"]}
+    output={"assignments":[{"topic_id":"t1","chapter_id":"c01"},
+                           {"topic_id":"t2","chapter_id":"c02"}]}
+    assert verdict(tmp_path,SOURCE,"docs-global-assign",task,output)=={"valid":True}
+    reject(tmp_path,SOURCE,"docs-global-assign",task,{"assignments":output["assignments"][:1]},"partition mismatch")
+    invalid=deepcopy(output)
+    invalid["assignments"][0]["chapter_id"]="c03"
+    reject(tmp_path,SOURCE,"docs-global-assign",task,invalid,"Unknown chapter ID")

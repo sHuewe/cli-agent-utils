@@ -11,6 +11,13 @@ from documentation_structure import validate_chapters, validate_abstract, valida
 def validate(mode: str, envelope: dict) -> dict:
     task = envelope["item"]
     output = envelope["output"]
+    if mode.startswith("docs-global-"):
+        from global_outline import validate as validate_global
+        try:
+            validate_global(mode, output, task)
+        except ValueError as exc:
+            return {"valid": False, "error": str(exc)[:4096] or "Invalid proposal."}
+        return {"valid": True}
     if mode not in {"extract", "review", "topics", "write", "section-review", "docs-chapters", "docs-abstract-part", "docs-abstract"}:
         raise ValueError(f"Unknown source-knowledge validator mode: {mode}")
     try:
