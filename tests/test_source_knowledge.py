@@ -733,8 +733,11 @@ def test_structured_republication_preserves_single_layout_plan_and_reviews(tmp_p
             "topic_ids":task["topic_ids"],
         }]})
     abstract=prepare_abstracts(tmp_path, k,t,planned)[0]
+    project_intro = ("The software provides functions for controlling the documented lifecycle. "
+                     "It starts and stops the application. "
+                     "These operations support management of the application lifecycle.")
     write(tmp_path,f"{p.STATE}/docs/abstracts/{abstract['key']}.json",{
-        "project":"The software provides functions for controlling the documented lifecycle.",
+        "project":project_intro,
         "views":[{"view":view,"abstract":"Describes the evidenced lifecycle functions and their responsibilities.",
                   "chapter_ids":abstract["chapter_ids"][view]}
                  for view in abstract["views"]],
@@ -751,11 +754,13 @@ def test_structured_republication_preserves_single_layout_plan_and_reviews(tmp_p
         assert (tmp_path/path).read_bytes()==raw
     index=(target/"index.md").read_text(encoding="utf-8")
     assert "## Project overview" in index
-    assert "software provides functions" in index
+    assert index.startswith("# Software documentation\n\n## Project overview\n\n" + project_intro + "\n\n")
     f,d=planned["tasks"]
     for task,other in ((f,d),(d,f)):
         doc=(target/f"{task['view']}-documentation.md").read_text(encoding="utf-8")
-        assert "## Overview" in doc
+        assert doc.startswith("# " + p.VIEW_TITLES[task["view"]] + "\n\n" + project_intro + "\n\n## Overview\n")
+        assert doc.count(project_intro)==1
+        assert doc.index(project_intro) < doc.index("## Contents")
         assert "## Contents" in doc
         assert "## Lifecycle" in doc
         assert f'### {task["title"]}' in doc

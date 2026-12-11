@@ -112,8 +112,10 @@ developer topics under `technical/<category>/`, with recursive navigation and
 relative cross-view links. Human-documentation Phase E now publishes up to
 two separate documents, `functional-documentation.md` and
 `technical-documentation.md`, linked from `index.md` with a project abstract.
-Only views with supported facts are emitted. Each document has a short
-view-specific overview, a compact table of contents listing semantic chapters
+Only views with supported facts are emitted. Each standalone document begins
+with the same 3–5 sentence evidence-grounded project introduction as the
+index, explaining what the software does and its practical purpose. A separate
+view-specific overview follows, then a compact table of contents listing semantic chapters
 with descriptions, and topic subsections. Category is a hint, not a chapter
 boundary. Topic organization uses bounded batches of at most 24 existing topics
 per audience, with 3–16 topics per chapter (fewer for small views). A second
