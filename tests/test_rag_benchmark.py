@@ -816,3 +816,99 @@ def test_legacy_metric_checkpoint_reused_in_compact_layout(tmp_path, monkeypatch
     calls.clear()
     asyncio.run(benchmark.evaluate_agents(dataset, agents, answers, **options))
     assert calls == []
+
+
+def test_offline_answers_read_only_even_when_fresh(tmp_path, monkeypatch):
+    dataset = fake_dataset("success", "failed", "missing", "invalid", "legacy")
+    spec = {"entrypoint": "team:Wrapper", "revision": "1"}
+    agents = {"team": spec}
+    options = dict(goldens_file=tmp_path / "goldens.json", output_dir=tmp_path,
+                   num_runs=1, reuse_legacy_responses=True)
+    directory = benchmark._run_dir(
+        "team", spec, 1, goldens_file=options["goldens_file"],
+        output_dir=tmp_path, cache_epoch="",
+    )
+    success = {"status": "success", "attempts": 2, "generation_id": "original",
+               "response": benchmark.normalize_answer("cached answer")}
+    failure = {"status": "error", "attempts": 3, "error": "TimeoutError"}
+    for golden, record in zip(dataset.goldens, (success, failure, None, {"status": "success"})):
+        if record is not None:
+            benchmark.save_response(
+                directory / "responses" / f"{benchmark._golden_key(golden)}.json", record,
+            )
+    benchmark.save_response(
+        benchmark.response_file("team", spec, dataset.goldens[-1],
+                                goldens_file=options["goldens_file"], output_dir=tmp_path),
+        benchmark.normalize_answer("unimported legacy answer"),
+    )
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("offline mode must not instantiate a wrapper or write a checkpoint")
+
+    monkeypatch.setattr(benchmark, "create_wrapper", forbidden)
+    monkeypatch.setattr(benchmark, "save_response", forbidden)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    responses, failures = asyncio.run(benchmark.ask_agents(
+        dataset, agents, **options, offline=True, fresh_responses=True,
+    ))
+    assert responses == {"team": {("success", 1): success}}
+    assert failures == {"team": {("failed", 1): failure}}
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+def test_offline_metrics_read_legacy_and_pending_without_writes(tmp_path, monkeypatch):
+    dataset = fake_dataset("q")
+    spec = {"entrypoint": "team:Wrapper", "revision": "1"}
+    agents = {"team": spec}
+    response = benchmark.normalize_answer({
+        "answer": "cached answer", "retrieval_context": ["source text"],
+    })
+    answer = {"status": "success", "generation_id": "original", "response": response}
+    answers = {"team": {("q", 1): answer}}
+    judge_identity = {"model": "judge"}
+    goldens_file = tmp_path / "goldens.json"
+    run = benchmark._run_dir("team", spec, 1, goldens_file=goldens_file,
+                             output_dir=tmp_path, cache_epoch="")
+    judge_key = benchmark._judge_fingerprint(judge_identity, spec, 0.7, False)
+    generation_key = benchmark._digest(["original", response, None])
+    success = {"status": "success", "score": 0.8, "attempts": 1}
+    failure = {"status": "error", "attempts": 2, "error": "TimeoutError"}
+    legacy_success = {"status": "success", "score": 0.6, "attempts": 3}
+    for name, record, use_legacy in (
+        ("Answer correctness", success, False),
+        ("Answer Relevancy", failure, False),
+        ("Faithfulness", legacy_success, True),
+        ("Contextual Recall", {"status": "success", "score": 2}, False),
+    ):
+        paths = benchmark._metric_paths(run, judge_key, benchmark._golden_key(dataset.goldens[0]),
+                                        generation_key, name)
+        benchmark.save_response(paths[int(use_legacy)], record)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("offline mode must not instantiate a metric or write a checkpoint")
+
+    names = ("Answer correctness", "Answer Relevancy", "Faithfulness",
+             "Contextual Recall", "Contextual Precision", "Uncertainty calibration")
+    monkeypatch.setattr(benchmark, "_metric_factories",
+                        lambda *args: [(name, None, forbidden) for name in names])
+    monkeypatch.setattr(benchmark, "save_response", forbidden)
+    before = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    result = asyncio.run(benchmark.evaluate_agents(
+        dataset, agents, answers, judge=None, judge_identity=judge_identity,
+        goldens_file=goldens_file, output_dir=tmp_path,
+        offline=True, fresh_evaluation=True,
+    ))
+    metrics = result["team"][("q", 1)]
+    assert metrics["Answer correctness"] == success
+    assert metrics["Answer Relevancy"] == failure
+    assert metrics["Faithfulness"] == legacy_success
+    for name in ("Contextual Recall", "Contextual Precision", "Uncertainty calibration"):
+        assert metrics[name] == {"status": "pending", "attempts": 0}
+    assert {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()} == before
+
+
+def test_notebook_offline_flag_is_forwarded_to_both_stages():
+    code = notebook_text()
+    assert "OFFLINE = False" in code
+    assert "judge = None if OFFLINE else create_judge(" in code
+    assert code.count("offline=OFFLINE") == 2
