@@ -21,6 +21,10 @@ path = "flow/source_knowledge/pipeline.py"
 # Optional smaller chunks for dense source / model timeouts:
 # "--max-chunk-chars", "5000", "--max-chunk-lines", "90",
 # Defaults: 10000 characters and 180 lines.
+# Optional smaller documentation outline batches (chapter planning only):
+# "--chapter-batch-size", "12", "--chapter-max-topics", "12",
+# "--chapter-min-topics", "3", "--chapter-evidence-samples", "2",
+# "--chapter-evidence-chars", "160",
 args = [
     "inventory",
     "--source-roots", "src",

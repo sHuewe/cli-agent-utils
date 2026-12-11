@@ -59,9 +59,12 @@ SKIP = {".cli-agent", ".git", ".svn", ".hg", ".venv", "venv", "node_modules",
 MAX_CHUNK = 10_000
 MAX_LINES = 180
 CHUNK_DEFAULTS = {"max_chunk_chars": MAX_CHUNK, "max_chunk_lines": MAX_LINES}
+CHAPTER_DEFAULTS = {"chapter_batch_size": 24, "chapter_max_topics": 16,
+                    "chapter_min_topics": 3, "chapter_evidence_samples": 2,
+                    "chapter_evidence_chars": 240}
 DEFAULT = {"source_roots": ["src"], "source_files": [], "exclude": [], "include": [], "module_depth": 2,
            "dependency_mode": "module", "language": "en", "document_layout": "single",
-           "encodings": {}, **CHUNK_DEFAULTS}
+           "encodings": {}, **CHUNK_DEFAULTS, **CHAPTER_DEFAULTS}
 MAX_FILE = 2_000_000
 SUPPORTED_ENCODINGS = {"utf-8", "utf-8-sig", "utf-16", "utf-16-le", "utf-16-be",
                        "utf-32", "utf-32-le", "utf-32-be", "cp1252", "iso8859-1"}
@@ -166,6 +169,11 @@ def normalize_config(user):
     if type(cfg["module_depth"]) is not int or not 1 <= cfg["module_depth"] <= 8:
         raise ValueError("Invalid module_depth.")
     for field, maximum in CHUNK_DEFAULTS.items():
+        if type(cfg[field]) is not int or not 1 <= cfg[field] <= maximum:
+            raise ValueError(f"Invalid {field}: expected an integer in 1..{maximum}.")
+    for field, maximum in CHAPTER_DEFAULTS.items():
+        if field == "chapter_min_topics":
+            maximum = cfg["chapter_max_topics"]
         if type(cfg[field]) is not int or not 1 <= cfg[field] <= maximum:
             raise ValueError(f"Invalid {field}: expected an integer in 1..{maximum}.")
     if cfg["dependency_mode"] not in ("module", "global") or cfg["document_layout"] not in ("single", "multi"):
@@ -533,9 +541,9 @@ def inventory_config(workspace):
         raise ValueError("Unsupported inventory; rerun Phase A.")
     stored = a.get("config")
     cfg = normalize_config(stored)
-    # Old v4 inventories predate the optional chunk limits. Missing limits
-    # mean the original defaults, not values from current project config.
-    if cfg != {**CHUNK_DEFAULTS, **stored}:
+    # Old v4 inventories predate the optional chunk and chapter limits.
+    # Missing limits mean original defaults, not current project settings.
+    if cfg != {**CHUNK_DEFAULTS, **CHAPTER_DEFAULTS, **stored}:
         raise ValueError("Inventory configuration is incomplete or invalid; rerun Phase A.")
     return a, cfg
 
@@ -1119,14 +1127,16 @@ def run(workspace, action, mode=None, *, cfg=None, review_round=None):
         if mode != "docs":
             raise ValueError("Documentation structure requires docs mode.")
         from documentation_structure import prepare, prepare_abstract_parts, prepare_abstracts, read_structure
+        _, outline_config = inventory_config(workspace)
+        chapter_config = {field: outline_config[field] for field in CHAPTER_DEFAULTS}
         if action == "publish-structured-docs":
-            structure = read_structure(workspace, knowledge, topics, planned)
+            structure = read_structure(workspace, knowledge, topics, planned, chapter_config=chapter_config)
             return publish(workspace,mode,knowledge,topics,planned,structure=structure)
         if action == "docs-abstract-part":
-            return {"tasks": prepare_abstract_parts(workspace, knowledge, topics, planned)}
+            return {"tasks": prepare_abstract_parts(workspace, knowledge, topics, planned, chapter_config=chapter_config)}
         if action == "docs-abstract":
-            return {"tasks": prepare_abstracts(workspace, knowledge, topics, planned)}
-        return {"tasks": prepare(workspace, knowledge, topics, planned)["chapters"]}
+            return {"tasks": prepare_abstracts(workspace, knowledge, topics, planned, chapter_config=chapter_config)}
+        return {"tasks": prepare(workspace, knowledge, topics, planned, chapter_config=chapter_config)["chapters"]}
     raise ValueError("Unknown action.")
 
 
@@ -1145,6 +1155,9 @@ def main():
                         help="Maximum source chunk character budget (default 10000).")
     parser.add_argument("--max-chunk-lines", type=int,
                         help="Maximum source lines per chunk (default 180).")
+    for field, default in CHAPTER_DEFAULTS.items():
+        parser.add_argument("--"+field.replace("_", "-"), type=int,
+                            help=f"Documentation outline setting (default {default}).")
     parser.add_argument("--dependency-mode", choices=("module", "global"))
     parser.add_argument("--language")
     parser.add_argument("--document-layout", choices=("single", "multi"))

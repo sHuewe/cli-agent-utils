@@ -252,6 +252,36 @@ existing review checkpoints remain reusable. No checkpoint deletion is
 required. Legacy JSON config also accepts `max_chunk_chars` and
 `max_chunk_lines`; explicit Phase A arguments take precedence.
 
+### Chapter sizing for documentation outline timeouts
+
+Add optional arguments to the Phase A `args` list (these affect only
+documentation chapter planning, not source extraction or section generation):
+
+```toml
+    "--chapter-batch-size", "12",
+    "--chapter-max-topics", "12",
+    "--chapter-min-topics", "3",
+    "--chapter-evidence-samples", "2",
+    "--chapter-evidence-chars", "160",
+```
+
+Defaults are 24, 16, 3, 2 and 240 respectively. Batch size, max topics,
+sample count and sample length may be reduced down to 1; min topics
+must be between 1 and the configured max topics. The batch is additionally
+capped at three times max topics (the response schema permits three
+chapters). For small or uneven batches, the preferred minimum is reduced
+if necessary to make a complete partition possible.
+
+Rerun Phase A with the original source scope and chunk settings, then rerun
+`documentation/republish.toml` if section drafts and reviews already exist;
+otherwise resume Phase D/E as appropriate. Chapter settings are persisted in
+the inventory and shared across chapter planning, abstract tasks and
+publication. Changing only these settings does not change the source
+fingerprint, extraction/review keys, topic registry or canonical section plan.
+Only changed outline tasks need new decisions. Existing inventories without
+these settings use the defaults. The legacy JSON config also accepts the
+corresponding underscore names.
+
 Additional Phase A arguments: `--module-depth`, `--dependency-mode`,
 `--language`, `--document-layout` and `--encodings` (a JSON object string).
 Optional legacy `source-knowledge.json` settings remain supported for options

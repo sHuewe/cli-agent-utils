@@ -11,9 +11,9 @@ import re
 import pipeline as p
 
 REVISION = "source.docs-outline.v2"
-BATCH = 24
-MAX_TOPICS = 16
-MIN_TOPICS = 3
+BATCH = p.CHAPTER_DEFAULTS["chapter_batch_size"]
+MAX_TOPICS = p.CHAPTER_DEFAULTS["chapter_max_topics"]
+MIN_TOPICS = p.CHAPTER_DEFAULTS["chapter_min_topics"]
 ABSTRACT_BATCH = 6
 MAX_SUMMARIES_PER_VIEW = 8
 
@@ -36,7 +36,7 @@ def _partition(ids, expected, label):
         raise ValueError(f"{label} partition mismatch: missing={missing[:10]}, unknown={unknown[:10]}, duplicate={duplicates[:10]}")
 
 
-def _batches(rows):
+def _batches(rows, batch_size=BATCH):
     # Deterministic local grouping based on existing related-topic edges and
     # lexical overlap. The model decides actual ordered chapters within each
     # bounded batch; there is no unbounded global prompt.
@@ -44,7 +44,7 @@ def _batches(rows):
     remaining = set(lookup)
     features = {i: set(re.findall(r"[^\W_]+", row["title"].casefold()))
                 for i, row in lookup.items()}
-    count = (len(rows) + BATCH - 1) // BATCH
+    count = (len(rows) + batch_size - 1) // batch_size
     size, extra = divmod(len(rows), count)
     for n in range(count):
         batch, words, related = [], set(), set()
@@ -60,10 +60,10 @@ def _batches(rows):
         yield batch
 
 
-def _row(topic, items):
+def _row(topic, items, *, samples=2, evidence_chars=240):
     ids = topic["item_ids"]
     # Deterministic bounded evidence samples, not all section bodies.
-    sampled = [items[i]["statement"][:240] for i in ids[:2]]
+    sampled = [items[i]["statement"][:evidence_chars] for i in ids[:samples]]
     return {"id": topic["id"], "title": topic["title"],
             "category": topic["category"], "related": topic["related"], "examples": sampled}
 
@@ -80,27 +80,37 @@ def _task(workspace, kind, metadata, payload):
             "payload": p.artifact(workspace, "docs-structure", ident, payload)}
 
 
-def prepare(workspace, knowledge, topics, planned):
+def prepare(workspace, knowledge, topics, planned, *, chapter_config=None):
     """Prepare bounded semantic chapter tasks across categories, per audience."""
+    cfg = p.CHAPTER_DEFAULTS if chapter_config is None else chapter_config
+    max_topics = cfg["chapter_max_topics"]
+    min_topics = cfg["chapter_min_topics"]
+    # The existing response schema allows at most three chapters per call.
+    # Further reduce the batch if a smaller per-chapter limit requires it.
+    batch_size = min(cfg["chapter_batch_size"], 3 * max_topics)
     items = {i["id"]: i for i in knowledge["items"]}
     expected = {task["topic"] for task in planned["tasks"]}
     groups = defaultdict(list)
     for topic in sorted(topics["topics"], key=p.topic_order):
         if topic["id"] in expected:
-            groups[topic["view"]].append(_row(topic, items))
+            groups[topic["view"]].append(_row(topic, items,
+                samples=cfg["chapter_evidence_samples"], evidence_chars=cfg["chapter_evidence_chars"]))
     _partition([r["id"] for rows in groups.values() for r in rows], expected, "Outline")
     chapters = []
     for view in p.VIEW_TITLES:
         rows = groups[view]
         if not rows:
             continue
-        for batch in _batches(rows):
+        for batch in _batches(rows, batch_size):
             size = len(batch)
-            minimum = (size + MAX_TOPICS - 1) // MAX_TOPICS
-            maximum = max(minimum, (size + 7) // 8)
+            minimum = (size + max_topics - 1) // max_topics
+            # A small or uneven remainder may require fewer topics per chapter
+            # than preferred. Keep the partition feasible without losing topics.
+            effective_min = min(min_topics, size // minimum)
+            maximum = min(3, size // effective_min, max(minimum, (size + 7) // 8))
             metadata = {"view": view, "topic_ids": [r["id"] for r in batch],
                         "min_groups": minimum, "max_groups": maximum,
-                        "min_topics": min(MIN_TOPICS, size), "max_topics": MAX_TOPICS}
+                        "min_topics": effective_min, "max_topics": max_topics}
             payload = {"language": planned["language"], "view": view, "topics": batch}
             chapters.append(_task(workspace, "docs-chapters", metadata, payload))
     return {"chapters": chapters}
@@ -117,9 +127,9 @@ def read_chapters(workspace, tasks):
     return chapters
 
 
-def prepare_abstract_parts(workspace, knowledge, topics, planned):
+def prepare_abstract_parts(workspace, knowledge, topics, planned, *, chapter_config=None):
     """Bound each model call to six chapters of one audience."""
-    chapters = read_chapters(workspace, prepare(workspace, knowledge, topics, planned))
+    chapters = read_chapters(workspace, prepare(workspace, knowledge, topics, planned, chapter_config=chapter_config))
     items = {i["id"]: i for i in knowledge["items"]}
     rows = {t["id"]: _row(t, items) for t in topics["topics"]}
     tasks = []
@@ -160,9 +170,9 @@ def validate_abstract_part(output, task):
     return output
 
 
-def read_abstract_parts(workspace, knowledge, topics, planned):
+def read_abstract_parts(workspace, knowledge, topics, planned, *, chapter_config=None):
     results = defaultdict(list)
-    for task in prepare_abstract_parts(workspace, knowledge, topics, planned):
+    for task in prepare_abstract_parts(workspace, knowledge, topics, planned, chapter_config=chapter_config):
         result = p.load(workspace, f"{p.STATE}/docs/abstract-parts/{task['key']}.json")
         validate_abstract_part(result, task)
         results[task["view"]].append(result)
@@ -178,8 +188,8 @@ def _sample_summaries(summaries):
             for i in range(MAX_SUMMARIES_PER_VIEW)]
 
 
-def prepare_abstracts(workspace, knowledge, topics, planned):
-    parts = read_abstract_parts(workspace, knowledge, topics, planned)
+def prepare_abstracts(workspace, knowledge, topics, planned, *, chapter_config=None):
+    parts = read_abstract_parts(workspace, knowledge, topics, planned, chapter_config=chapter_config)
     views = [v for v in p.VIEW_TITLES if parts.get(v)]
     if not views:
         return []
@@ -227,15 +237,15 @@ def validate_abstract(output, task):
     return output
 
 
-def read_structure(workspace, knowledge, topics, planned):
-    chapters = read_chapters(workspace, prepare(workspace, knowledge, topics, planned))
-    abstracts = prepare_abstracts(workspace, knowledge, topics, planned)
+def read_structure(workspace, knowledge, topics, planned, *, chapter_config=None):
+    chapters = read_chapters(workspace, prepare(workspace, knowledge, topics, planned, chapter_config=chapter_config))
+    abstracts = prepare_abstracts(workspace, knowledge, topics, planned, chapter_config=chapter_config)
     if not abstracts:
         return {"chapters": {}, "project": "", "views": {}}
     task = abstracts[0]
     abstract = p.load(workspace, f"{p.STATE}/docs/abstracts/{task['key']}.json")
     validate_abstract(abstract, task)
-    parts = read_abstract_parts(workspace, knowledge, topics, planned)
+    parts = read_abstract_parts(workspace, knowledge, topics, planned, chapter_config=chapter_config)
     ordered = {}
     for view, group in chapters.items():
         lookup = {c["id"]: c for c in group}
