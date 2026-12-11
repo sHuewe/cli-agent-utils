@@ -221,7 +221,10 @@ def render(sections, structure, links_for):
         abstract = structure["views"][view]
         root.append(f"### [{title}]({path})")
         root.extend(["", abstract, ""])
-        toc = ["# " + title, "", "## Overview", "", abstract, "", "## Contents", ""]
+        # Each standalone document starts with the same project introduction,
+        # independently of the index and before audience-specific details.
+        toc = ["# " + title, "", structure["project"], "",
+               "## Overview", "", abstract, "", "## Contents", ""]
         body_parts = []
         for chapter in structure["chapters"][view]:
             anchor = chapter["id"]
