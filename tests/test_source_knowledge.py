@@ -123,8 +123,8 @@ def test_system_prompt_roles_are_scoped_to_model_steps():
         "phase-c.toml": {"group": "topics"},
         "okf/phase-e.toml": {"write": "write-okf", "review": "review-okf"},
         "documentation/phase-e.toml": {"write": "write-docs", "review": "review-docs"},
-        "documentation/outline.toml": {"chapters": "structure-docs", "abstract_part": "structure-docs",
-                                       "abstract": "structure-docs"},
+        "documentation/outline.toml": {name: "structure-docs" for name in
+            ("summary","reduce_1","reduce_2","design","assign","describe","abstract")},
     }
     for path in ROOT.rglob("*.toml"):
         flow = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -1028,3 +1028,81 @@ def test_chapter_settings_preserve_upstream_state_and_drive_republish(tmp_path):
             "project":"The software provides documented lifecycle functions.",
             "views":[{"view":v,"abstract":"The software supports documented lifecycle functions."} for v in task["views"]]})
     assert p.run(tmp_path,"publish-structured-docs","docs")["status"]=="ok"
+
+
+def test_global_outline_republish_without_phase_a(tmp_path):
+    import global_outline as g
+    k,t=audience_ready(tmp_path)
+    planned=p.plan(tmp_path,"docs",k,t)
+    write(tmp_path,f"{p.STATE}/docs/plan.json",planned)
+    for task in planned["tasks"]:
+        write(tmp_path,f"{p.STATE}/docs/drafts/{task['key']}.json",{
+            "body":"The software provides documented lifecycle functions.",
+            "covered_item_ids":task["item_ids"]})
+    for task in p.section_review_tasks(tmp_path,"docs",planned)["tasks"]:
+        write(tmp_path,f"{p.STATE}/docs/reviews/{task['key']}.json",{
+            "status":"ok",**p.load(tmp_path,task["draft"])})
+    inventory=(tmp_path/p.STATE/"a.json").read_bytes()
+    def complete(action, make):
+        tasks=p.run(tmp_path,action,"docs")["tasks"]
+        for task in tasks:
+            value=make(task)
+            g.validate(action,value,task)
+            write(tmp_path,f"{p.STATE}/docs/global/{action}/{task['key']}.json",value)
+        return tasks
+    complete("docs-global-summary",lambda t:{"summary":"Software starts and stops application lifecycle functions."})
+    assert complete("docs-global-reduce-1",lambda t: {})==[]
+    assert complete("docs-global-reduce-2",lambda t: {})==[]
+    design=complete("docs-global-design",lambda t:{"chapters":[{"title":"Lifecycle",
+                    "scope":"Application startup and shutdown functions."}]})
+    write(tmp_path,g.CONFIG,'[chapters]\nbatch_size=1\nevidence_chars=50\n')
+    assert p.run(tmp_path,"docs-global-design","docs")["tasks"]==design
+    complete("docs-global-assign",lambda t:{"assignments":[{"topic_id":i,"chapter_id":"c01"} for i in t["topic_ids"]]})
+    complete("docs-global-describe",lambda t:{"description":"The chapter covers application lifecycle operations."})
+    complete("docs-global-abstract",lambda t:{"project":"The software controls the application lifecycle.",
+              "views":[{"view":v,"abstract":"The software provides lifecycle operations."} for v in t["views"]]})
+    assert p.run(tmp_path,"docs-global-publish","docs")["status"]=="ok"
+    assert p.run(tmp_path,"docs-global-publish","docs")["status"]=="unchanged"
+    assert (tmp_path/p.STATE/"a.json").read_bytes()==inventory
+    assert p.plan(tmp_path,"docs",k,t)==planned
+    for view in ("functional","technical"):
+        assert "## Lifecycle" in (tmp_path/f"source-knowledge/docs/{view}-documentation.md").read_text()
+
+
+def test_global_outline_large_reduction_and_assignment_independence(tmp_path):
+    import global_outline as g
+    count=600
+    knowledge={"items":[{"id":f"i-{i}","statement":"The source provides a verified capability."} for i in range(count)]}
+    topics={"topics":[{"id":f"t-{i}","title":f"Feature {i:03}",
+                       "view":"functional","category":"behavior","item_ids":[f"i-{i}"],"related":[]}
+                      for i in range(count)]}
+    planned={"language":"en","tasks":[{"topic":f"t-{i}"} for i in range(count)]}
+    def complete(action, make):
+        tasks=g.tasks(tmp_path,action,knowledge,topics,planned)
+        for task in tasks:
+            value=make(task)
+            g.validate(action,value,task)
+            write(tmp_path,f"{p.STATE}/docs/global/{action}/{task['key']}.json",value)
+        return tasks
+    summaries=complete("docs-global-summary",lambda t:{"summary":"Verified software functions and responsibilities."})
+    assert len(summaries)==25
+    reduced=complete("docs-global-reduce-1",lambda t:{"summary":"Verified software functions and responsibilities."})
+    assert len(reduced)==3
+    assert complete("docs-global-reduce-2",lambda t:{})==[]
+    design=complete("docs-global-design",lambda t:{"chapters":[
+        {"title":"First","scope":"The first set of software capabilities."},
+        {"title":"Second","scope":"The second set of software capabilities."}]})
+    original=g.tasks(tmp_path,"docs-global-assign",knowledge,topics,planned)
+    write(tmp_path,g.CONFIG,'[chapters]\nbatch_size=5\n')
+    assert g.tasks(tmp_path,"docs-global-design",knowledge,topics,planned)==design
+    assigned=complete("docs-global-assign",lambda t:{"assignments":[
+        {"topic_id":i,"chapter_id":"c01" if int(i[2:])%2 else "c02"} for i in t["topic_ids"]]})
+    assert len(assigned)>len(original)
+    assert all(len(t["topic_ids"])<=5 and t["chapter_ids"]==["c01","c02"] for t in assigned)
+    assert sum(len(t["topic_ids"]) for t in assigned)==count
+    complete("docs-global-describe",lambda t:{"description":"The chapter describes verified software capabilities."})
+    complete("docs-global-abstract",lambda t:{"project":"The software provides verified capabilities.",
+              "views":[{"view":"functional","abstract":"The software supports documented functional capabilities."}]})
+    structure=g.structure(tmp_path,knowledge,topics,planned)
+    assert [c["title"] for c in structure["chapters"]["functional"]]==["First","Second"]
+    assert {i for c in structure["chapters"]["functional"] for i in c["topic_ids"]}=={f"t-{i}" for i in range(count)}

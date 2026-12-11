@@ -18,5 +18,5 @@ output = "source-knowledge/state/docs/publish-result.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["publish-structured-docs", "--mode", "docs"]
+args = ["docs-global-publish", "--mode", "docs"]
 timeout_seconds = 600

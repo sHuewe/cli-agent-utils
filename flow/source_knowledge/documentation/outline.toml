@@ -11,29 +11,29 @@ backoff_multiplier = 2
 max_delay_seconds = 10
 
 [[steps]]
-id = "chapters_tasks"
-output = "source-knowledge/state/docs/chapters-tasks.json"
+id = "summary_tasks"
+output = "source-knowledge/state/docs/global/summary-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["docs-chapters", "--mode", "docs", "--inline-context"]
+args = ["docs-global-summary", "--mode", "docs", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
-id = "chapters"
+id = "summary"
 system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
 system_prompt_mode = "append"
-foreach = "steps.chapters_tasks.output.tasks"
+foreach = "steps.summary_tasks.output.tasks"
 iteration_id = "${item.key}"
-prompt_file = "flow/source_knowledge/prompts/docs-chapters.md"
-output_schema = "flow/source_knowledge/schemas/docs-chapters.json"
-output = "source-knowledge/state/docs/chapters/${iteration.id}.json"
+prompt_file = "flow/source_knowledge/prompts/docs-global-summary.md"
+output_schema = "flow/source_knowledge/schemas/docs-global-summary.json"
+output = "source-knowledge/state/docs/global/docs-global-summary/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "none"
 response_format = "json"
 [steps.output_validator]
 path = "flow/source_knowledge/validate_output.py"
-args = ["docs-chapters"]
+args = ["docs-global-summary"]
 retries = 2
 timeout_seconds = 30
 [steps.tool_policy]
@@ -42,29 +42,153 @@ allowed_tools = []
 task = "${item}"
 
 [[steps]]
-id = "abstract_part_tasks"
-output = "source-knowledge/state/docs/abstract-part-tasks.json"
+id = "reduce_1_tasks"
+output = "source-knowledge/state/docs/global/reduce_1-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["docs-abstract-part", "--mode", "docs", "--inline-context"]
+args = ["docs-global-reduce-1", "--mode", "docs", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
-id = "abstract_part"
+id = "reduce_1"
 system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
 system_prompt_mode = "append"
-foreach = "steps.abstract_part_tasks.output.tasks"
+foreach = "steps.reduce_1_tasks.output.tasks"
 iteration_id = "${item.key}"
-prompt_file = "flow/source_knowledge/prompts/docs-abstract-part.md"
-output_schema = "flow/source_knowledge/schemas/docs-abstract-part.json"
-output = "source-knowledge/state/docs/abstract-parts/${iteration.id}.json"
+prompt_file = "flow/source_knowledge/prompts/docs-global-reduce-1.md"
+output_schema = "flow/source_knowledge/schemas/docs-global-reduce-1.json"
+output = "source-knowledge/state/docs/global/docs-global-reduce-1/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "none"
 response_format = "json"
 [steps.output_validator]
 path = "flow/source_knowledge/validate_output.py"
-args = ["docs-abstract-part"]
+args = ["docs-global-reduce-1"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "reduce_2_tasks"
+output = "source-knowledge/state/docs/global/reduce_2-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["docs-global-reduce-2", "--mode", "docs", "--inline-context"]
+timeout_seconds = 600
+
+[[steps]]
+id = "reduce_2"
+system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
+system_prompt_mode = "append"
+foreach = "steps.reduce_2_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/docs-global-reduce-2.md"
+output_schema = "flow/source_knowledge/schemas/docs-global-reduce-2.json"
+output = "source-knowledge/state/docs/global/docs-global-reduce-2/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/validate_output.py"
+args = ["docs-global-reduce-2"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "design_tasks"
+output = "source-knowledge/state/docs/global/design-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["docs-global-design", "--mode", "docs", "--inline-context"]
+timeout_seconds = 600
+
+[[steps]]
+id = "design"
+system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
+system_prompt_mode = "append"
+foreach = "steps.design_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/docs-global-design.md"
+output_schema = "flow/source_knowledge/schemas/docs-global-design.json"
+output = "source-knowledge/state/docs/global/docs-global-design/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/validate_output.py"
+args = ["docs-global-design"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "assign_tasks"
+output = "source-knowledge/state/docs/global/assign-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["docs-global-assign", "--mode", "docs", "--inline-context"]
+timeout_seconds = 600
+
+[[steps]]
+id = "assign"
+system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
+system_prompt_mode = "append"
+foreach = "steps.assign_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/docs-global-assign.md"
+output_schema = "flow/source_knowledge/schemas/docs-global-assign.json"
+output = "source-knowledge/state/docs/global/docs-global-assign/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/validate_output.py"
+args = ["docs-global-assign"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "describe_tasks"
+output = "source-knowledge/state/docs/global/describe-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["docs-global-describe", "--mode", "docs", "--inline-context"]
+timeout_seconds = 600
+
+[[steps]]
+id = "describe"
+system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
+system_prompt_mode = "append"
+foreach = "steps.describe_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/docs-global-describe.md"
+output_schema = "flow/source_knowledge/schemas/docs-global-describe.json"
+output = "source-knowledge/state/docs/global/docs-global-describe/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/validate_output.py"
+args = ["docs-global-describe"]
 retries = 2
 timeout_seconds = 30
 [steps.tool_policy]
@@ -74,11 +198,11 @@ task = "${item}"
 
 [[steps]]
 id = "abstract_tasks"
-output = "source-knowledge/state/docs/abstract-tasks.json"
+output = "source-knowledge/state/docs/global/abstract-tasks.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-args = ["docs-abstract", "--mode", "docs", "--inline-context"]
+args = ["docs-global-abstract", "--mode", "docs", "--inline-context"]
 timeout_seconds = 600
 
 [[steps]]
@@ -87,15 +211,15 @@ system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
 system_prompt_mode = "append"
 foreach = "steps.abstract_tasks.output.tasks"
 iteration_id = "${item.key}"
-prompt_file = "flow/source_knowledge/prompts/docs-abstract.md"
-output_schema = "flow/source_knowledge/schemas/docs-abstract.json"
-output = "source-knowledge/state/docs/abstracts/${iteration.id}.json"
+prompt_file = "flow/source_knowledge/prompts/docs-global-abstract.md"
+output_schema = "flow/source_knowledge/schemas/docs-global-abstract.json"
+output = "source-knowledge/state/docs/global/docs-global-abstract/${iteration.id}.json"
 overwrite_output = false
 workspace_access = "none"
 response_format = "json"
 [steps.output_validator]
 path = "flow/source_knowledge/validate_output.py"
-args = ["docs-abstract"]
+args = ["docs-global-abstract"]
 retries = 2
 timeout_seconds = 30
 [steps.tool_policy]

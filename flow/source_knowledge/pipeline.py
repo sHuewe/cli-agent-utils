@@ -1057,6 +1057,13 @@ INLINE_CONTEXT_FIELDS = {
     "topic-tasks": ("payload",),
     "write-tasks": ("payload",),
     "section-review": ("payload", "draft"),
+    "docs-global-summary": ("payload",),
+    "docs-global-reduce-1": ("payload",),
+    "docs-global-reduce-2": ("payload",),
+    "docs-global-design": ("payload",),
+    "docs-global-assign": ("payload",),
+    "docs-global-describe": ("payload",),
+    "docs-global-abstract": ("payload",),
     "docs-chapters": ("payload",),
     "docs-abstract-part": ("payload",),
     "docs-abstract": ("payload",),
@@ -1123,6 +1130,14 @@ def run(workspace, action, mode=None, *, cfg=None, review_round=None):
         return section_review_tasks(workspace,mode,planned)
     if action=="publish":
         return publish(workspace,mode,knowledge,topics,planned)
+    if action in ("docs-global-summary", "docs-global-reduce-1", "docs-global-reduce-2", "docs-global-design", "docs-global-assign", "docs-global-describe", "docs-global-abstract", "docs-global-publish"):
+        if mode != "docs":
+            raise ValueError("Documentation structure requires docs mode.")
+        from global_outline import tasks, structure
+        if action == "docs-global-publish":
+            return publish(workspace,mode,knowledge,topics,planned,
+                           structure=structure(workspace,knowledge,topics,planned))
+        return {"tasks": tasks(workspace,action,knowledge,topics,planned)}
     if action in ("docs-chapters", "docs-abstract-part", "docs-abstract", "publish-structured-docs"):
         if mode != "docs":
             raise ValueError("Documentation structure requires docs mode.")
@@ -1142,7 +1157,7 @@ def run(workspace, action, mode=None, *, cfg=None, review_round=None):
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","review-retry","collect","topic-tasks","registry","plan","write-tasks","section-review","publish","docs-chapters","docs-abstract-part","docs-abstract","publish-structured-docs"))
+    parser.add_argument("action",choices=("inventory","scan-tasks","extract-review","review-retry","collect","topic-tasks","registry","plan","write-tasks","section-review","publish","docs-global-summary","docs-global-reduce-1","docs-global-reduce-2","docs-global-design","docs-global-assign","docs-global-describe","docs-global-abstract","docs-global-publish","docs-chapters","docs-abstract-part","docs-abstract","publish-structured-docs"))
     parser.add_argument("--mode",choices=("okf","docs"))
     parser.add_argument("--review-round",type=int,choices=(1,2))
     parser.add_argument("--inline-context", action="store_true")
@@ -1170,7 +1185,7 @@ def main():
                  if getattr(args, field) is not None}
     if overrides and args.action != "inventory":
         parser.error("Configuration is only supported for inventory (Phase A).")
-    if args.action in ("plan","write-tasks","section-review","publish","docs-chapters","docs-abstract-part","docs-abstract","publish-structured-docs") and not args.mode:
+    if args.action in ("plan","write-tasks","section-review","publish","docs-global-summary","docs-global-reduce-1","docs-global-reduce-2","docs-global-design","docs-global-assign","docs-global-describe","docs-global-abstract","docs-global-publish","docs-chapters","docs-abstract-part","docs-abstract","publish-structured-docs") and not args.mode:
         parser.error("--mode is required")
     if (args.action == "review-retry") != (args.review_round is not None):
         parser.error("--review-round is required only for review-retry")
