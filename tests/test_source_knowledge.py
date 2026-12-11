@@ -511,7 +511,10 @@ def test_phase_a_static_script_arguments_are_authoritative(tmp_path):
                            "--source-files","pom.xml",
                            "--exclude","backend/src/generated","--include",
                            "--language","de","--document-layout","multi",
-                           "--max-chunk-chars","5000","--max-chunk-lines","90"],
+                           "--max-chunk-chars","5000","--max-chunk-lines","90",
+                           "--chapter-batch-size","12","--chapter-max-topics","12",
+                           "--chapter-min-topics","3","--chapter-evidence-samples","1",
+                           "--chapter-evidence-chars","160"],
                           cwd=tmp_path,input="{}",text=True,capture_output=True,check=True)
     a=json.loads(result.stdout)
     assert set(a["files"])=={"backend/src/App.java","frontend/src/app.ts","pom.xml"}
@@ -519,6 +522,9 @@ def test_phase_a_static_script_arguments_are_authoritative(tmp_path):
     assert a["config"]["document_layout"]=="multi"
     assert a["config"]["max_chunk_chars"]==5000
     assert a["config"]["max_chunk_lines"]==90
+    assert {field:a["config"][field] for field in p.CHAPTER_DEFAULTS}=={
+        "chapter_batch_size":12,"chapter_max_topics":12,"chapter_min_topics":3,
+        "chapter_evidence_samples":1,"chapter_evidence_chars":160}
     write(tmp_path,p.STATE+"/a.json",a)
     (tmp_path/p.CONFIG).unlink()
     result=subprocess.run([sys.executable,str(ROOT/"pipeline.py"),"scan-tasks"],
@@ -891,7 +897,7 @@ def test_chunk_character_budget_and_long_line():
 
 def test_legacy_inventory_without_chunk_settings_is_reusable(tmp_path):
     a=seed(tmp_path)
-    for field in p.CHUNK_DEFAULTS:
+    for field in {**p.CHUNK_DEFAULTS, **p.CHAPTER_DEFAULTS}:
         del a["config"][field]
     write(tmp_path,p.STATE+"/a.json",a)
     assert p.current_a(tmp_path)==a
@@ -938,3 +944,87 @@ def test_abstract_context_remains_bounded_for_large_documents(tmp_path):
     })
     structure=read_structure(tmp_path,knowledge,topics,planned)
     assert {i for chapter in structure["chapters"]["functional"] for i in chapter["topic_ids"]}=={f"t-{i}" for i in range(count)}
+
+
+@pytest.mark.parametrize("overrides", [
+    {"chapter_batch_size":0}, {"chapter_batch_size":25},
+    {"chapter_max_topics":17}, {"chapter_min_topics":17},
+    {"chapter_max_topics":2,"chapter_min_topics":3},
+    {"chapter_evidence_samples":3}, {"chapter_evidence_chars":241},
+    {"chapter_evidence_chars":True},
+])
+def test_invalid_chapter_settings(overrides):
+    with pytest.raises(ValueError,match="Invalid chapter_"):
+        p.normalize_config(overrides)
+
+
+def test_configurable_outline_batches_and_partition(tmp_path):
+    from documentation_structure import prepare, validate_chapters
+    count=25
+    knowledge={"items":[{"id":f"i-{i}-{n}","statement":"x"*300}
+                        for i in range(count) for n in range(2)]}
+    topics={"topics":[{"id":f"t-{i}","title":f"Feature {i:03}",
+                      "view":"functional","category":"behavior",
+                      "item_ids":[f"i-{i}-0",f"i-{i}-1"],"related":[]}
+                     for i in range(count)]}
+    planned={"language":"en","tasks":[{"topic":f"t-{i}"} for i in range(count)]}
+    default=prepare(tmp_path,knowledge,topics,planned)
+    assert default==prepare(tmp_path,knowledge,topics,planned,chapter_config=p.CHAPTER_DEFAULTS)
+    cfg={**p.CHAPTER_DEFAULTS,"chapter_batch_size":12,"chapter_max_topics":4,
+         "chapter_min_topics":3,"chapter_evidence_samples":1,"chapter_evidence_chars":160}
+    tasks=prepare(tmp_path,knowledge,topics,planned,chapter_config=cfg)["chapters"]
+    assert {i for task in tasks for i in task["topic_ids"]}=={f"t-{i}" for i in range(count)}
+    assert sum(len(task["topic_ids"]) for task in tasks)==count
+    for task in tasks:
+        assert len(task["topic_ids"])<=12
+        assert task["max_topics"]==4
+        payload=p.load(tmp_path,task["payload"])
+        assert all(row["examples"]==["x"*160] for row in payload["topics"])
+        n=task["min_groups"]
+        size,extra=divmod(len(task["topic_ids"]),n)
+        offset=0
+        chapters=[]
+        for i in range(n):
+            members=task["topic_ids"][offset:offset+size+(i<extra)]
+            offset+=len(members)
+            chapters.append({"title":f"Group {i}","description":"The group contains related source capabilities.","topic_ids":members})
+        validate_chapters({"chapters":chapters},task)
+    assert not ({task["key"] for task in tasks}&{task["key"] for task in default["chapters"]})
+
+
+def test_chapter_settings_preserve_upstream_state_and_drive_republish(tmp_path):
+    from documentation_structure import prepare_abstract_parts, prepare_abstracts
+    k,t=audience_ready(tmp_path)
+    planned=p.plan(tmp_path,"docs",k,t)
+    write(tmp_path,f"{p.STATE}/docs/plan.json",planned)
+    for task in planned["tasks"]:
+        write(tmp_path,f"{p.STATE}/docs/drafts/{task['key']}.json",{
+            "body":"The software provides documented lifecycle functions.",
+            "covered_item_ids":task["item_ids"]})
+    review=p.section_review_tasks(tmp_path,"docs",planned)
+    for task in review["tasks"]:
+        write(tmp_path,f"{p.STATE}/docs/reviews/{task['key']}.json",{
+            "status":"ok",**p.load(tmp_path,task["draft"])})
+    old=p.current_a(tmp_path)
+    cfg={**old["config"],"chapter_evidence_chars":12,"chapter_batch_size":1}
+    new=p.inventory(tmp_path,cfg)
+    assert old["tasks"]==new["tasks"]
+    assert old["fingerprint"]==new["fingerprint"]
+    write(tmp_path,p.STATE+"/a.json",new)
+    assert p.plan(tmp_path,"docs",k,t)==planned
+    assert p.section_review_tasks(tmp_path,"docs",planned)==review
+    for task in p.run(tmp_path,"docs-chapters","docs")["tasks"]:
+        assert len(task["topic_ids"])==1
+        assert all(len(s)<=12 for row in p.load(tmp_path,task["payload"])["topics"] for s in row["examples"])
+        write(tmp_path,f"{p.STATE}/docs/chapters/{task['key']}.json",{"chapters":[{
+            "title":"Lifecycle","description":"The chapter covers lifecycle functionality.",
+            "topic_ids":task["topic_ids"]}]})
+    for task in p.run(tmp_path,"docs-abstract-part","docs")["tasks"]:
+        write(tmp_path,f"{p.STATE}/docs/abstract-parts/{task['key']}.json",{
+            "summary":"The software provides documented lifecycle functions.",
+            "chapters":[{"id":i,"stage":1} for i in task["chapter_ids"]]})
+    for task in p.run(tmp_path,"docs-abstract","docs")["tasks"]:
+        write(tmp_path,f"{p.STATE}/docs/abstracts/{task['key']}.json",{
+            "project":"The software provides documented lifecycle functions.",
+            "views":[{"view":v,"abstract":"The software supports documented lifecycle functions."} for v in task["views"]]})
+    assert p.run(tmp_path,"publish-structured-docs","docs")["status"]=="ok"
