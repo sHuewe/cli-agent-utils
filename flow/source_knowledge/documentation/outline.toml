@@ -42,6 +42,37 @@ allowed_tools = []
 task = "${item}"
 
 [[steps]]
+id = "abstract_part_tasks"
+output = "source-knowledge/state/docs/abstract-part-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/pipeline.py"
+args = ["docs-abstract-part", "--mode", "docs", "--inline-context"]
+timeout_seconds = 600
+
+[[steps]]
+id = "abstract_part"
+system_prompt_file = "flow/source_knowledge/system/structure-docs.md"
+system_prompt_mode = "append"
+foreach = "steps.abstract_part_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/docs-abstract-part.md"
+output_schema = "flow/source_knowledge/schemas/docs-abstract-part.json"
+output = "source-knowledge/state/docs/abstract-parts/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/validate_output.py"
+args = ["docs-abstract-part"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
 id = "abstract_tasks"
 output = "source-knowledge/state/docs/abstract-tasks.json"
 overwrite_output = true

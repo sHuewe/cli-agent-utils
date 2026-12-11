@@ -118,9 +118,16 @@ index, explaining what the software does and its practical purpose. A separate
 view-specific overview follows, then a compact table of contents listing semantic chapters
 with descriptions, and topic subsections. Category is a hint, not a chapter
 boundary. Topic organization uses bounded batches of at most 24 existing topics
-per audience, with 3–16 topics per chapter (fewer for small views). A second
-model step sees compact summaries of all proposed chapters and sets the global
-reading order for each document, independent of batch order. The root index
+per audience, with 3–16 topics per chapter (fewer for small views). Partial
+abstract tasks each summarize at most six chapters of one audience and assign
+each chapter a common reading stage (foundations through operations). Python
+combines every chapter by stage, preserving local order within batches and
+deterministic batch order within stages. A separate introduction task uses
+at most eight partial summaries of 400 characters per view (evenly spaced
+representatives for very large documents), without chapter IDs. This bounds
+the model context and output size independently of project size. Sampling
+affects only the prose introduction, not coverage of published chapters.
+The root index
 links directly to chapters in both views. Existing reviewed section bodies,
 IDs and source references are preserved; relative cross-document links are
 recalculated. Overviews and chapter descriptions are based on samples of
@@ -138,7 +145,9 @@ D plan and section review task identities remain unchanged, even if the
 stored `document_layout` is `single`. The new structured publisher always
 splits views at publication time. The old Python `publish` action still
 supports the configured single/multi layouts for legacy callers. New versioned outline decisions (including global ordering) are in `state/docs/chapters/` and
-`state/docs/abstracts/`. Existing untouched managed output is atomically
+`state/docs/abstract-parts/` and `state/docs/abstracts/`. Upgrading from the
+previous global abstract reuses chapter, draft and review checkpoints and
+creates the new bounded abstract checkpoints. Existing untouched managed output is atomically
 replaced; manual edits remain protected.
 
 The audience field changes the extraction/review data contract and the

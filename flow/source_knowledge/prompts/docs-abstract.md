@@ -1,9 +1,10 @@
-# Create the global project overview and reading order
+# Write the project introduction and audience overviews
 
 Task: {{var:task}}
 
-The payload contains chapter descriptions and sampled verified statements for
-every proposed chapter, across all batches and both available audiences.
+The payload contains a bounded selection of factual partial summaries from
+available audiences. Use only these summaries as evidence; do not assume
+that all capabilities or chapters are represented.
 The project field is the opening paragraph of BOTH standalone documents
 and the index. Write it for a reader who has never heard of this software.
 Use 3–5 complete, connected sentences (maximum 1000 characters):
@@ -22,11 +23,7 @@ supported use and observable behavior instead.
 For each view, write a separate informative overview of its functional
 capabilities or architectural responsibilities, extending rather than
 repeating the project introduction. Do not describe the documentation process.
-Then order ALL chapter IDs for that view into one coherent reading sequence,
-regardless of their input batch: foundations and overall behavior first,
-specific workflows/components and details later, with prerequisites before
-dependent topics. Never drop, duplicate or move IDs between views.
-Use exactly the supplied views and chapter IDs in task.chapter_ids.
-Use the specified language. Plain single-line prose, no Markdown or links.
-Return {"project":"...","views":[{"view":"functional","abstract":"...",
-"chapter_ids":["..."]}]} only.
+Use exactly the supplied views in task.views. Do not sort chapters or return
+chapter IDs. Use the specified language. Plain single-line prose, no Markdown
+or links. Return {"project":"...","views":[{"view":"functional",
+"abstract":"..."}]} only.

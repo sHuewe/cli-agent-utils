@@ -14,6 +14,8 @@ REVISION = "source.docs-outline.v2"
 BATCH = 24
 MAX_TOPICS = 16
 MIN_TOPICS = 3
+ABSTRACT_BATCH = 6
+MAX_SUMMARIES_PER_VIEW = 8
 
 
 def _text(value, lo, hi, field):
@@ -115,33 +117,76 @@ def read_chapters(workspace, tasks):
     return chapters
 
 
-def prepare_abstracts(workspace, knowledge, topics, planned):
-    """Provide one compact, global outline: every chapter is represented.
-
-    This is deliberately chapter-level rather than an unbounded prompt with
-    all section bodies or Knowledge Items.
-    """
+def prepare_abstract_parts(workspace, knowledge, topics, planned):
+    """Bound each model call to six chapters of one audience."""
     chapters = read_chapters(workspace, prepare(workspace, knowledge, topics, planned))
-    if not chapters:
-        return []
     items = {i["id"]: i for i in knowledge["items"]}
     rows = {t["id"]: _row(t, items) for t in topics["topics"]}
-    coverage = []
+    tasks = []
     for view in p.VIEW_TITLES:
-        for chapter in chapters.get(view, []):
-            members = chapter["topic_ids"]
-            positions = sorted({0, len(members)//2, len(members)-1})
-            coverage.append({
-                "view": view, "id": chapter["id"], "title": chapter["title"],
-                "description": chapter["description"],
-                "examples": [{"title": rows[members[i]]["title"],
-                              "evidence": rows[members[i]]["examples"][:1]}
-                             for i in positions],
-            })
-    views = [v for v in p.VIEW_TITLES if chapters.get(v)]
-    metadata = {"views": views,
-                "chapter_ids": {v: [c["id"] for c in chapters[v]] for v in views}}
-    return [_task(workspace, "docs-abstract", metadata,
+        group = chapters.get(view, [])
+        for offset in range(0, len(group), ABSTRACT_BATCH):
+            batch = group[offset:offset+ABSTRACT_BATCH]
+            coverage = []
+            for chapter in batch:
+                members = chapter["topic_ids"]
+                # Two short evidence samples from different topic positions.
+                positions = sorted({0, len(members)-1})
+                coverage.append({
+                    "id": chapter["id"], "title": chapter["title"],
+                    "description": chapter["description"][:240],
+                    "examples": [{"title": rows[members[i]]["title"],
+                                  "evidence": rows[members[i]]["examples"][0][:180]}
+                                 for i in positions if rows[members[i]]["examples"]],
+                })
+            metadata = {"view": view, "chapter_ids": [c["id"] for c in batch]}
+            tasks.append(_task(workspace, "docs-abstract-part", metadata,
+                               {"language": planned["language"], "coverage": coverage}))
+    return tasks
+
+
+def validate_abstract_part(output, task):
+    if not isinstance(output, dict) or set(output) != {"summary", "chapters"} or not isinstance(output["chapters"], list):
+        raise ValueError("Expected summary and ordered chapters.")
+    _text(output["summary"], 40, 400, "Partial abstract")
+    ids = []
+    for row in output["chapters"]:
+        if not isinstance(row, dict) or set(row) != {"id", "stage"}:
+            raise ValueError("Expected chapter ID and reading stage.")
+        if type(row["stage"]) is not int or not 0 <= row["stage"] <= 4:
+            raise ValueError("Reading stage must be an integer from 0 to 4.")
+        ids.append(row["id"])
+    _partition(ids, task["chapter_ids"], "Chapter order")
+    return output
+
+
+def read_abstract_parts(workspace, knowledge, topics, planned):
+    results = defaultdict(list)
+    for task in prepare_abstract_parts(workspace, knowledge, topics, planned):
+        result = p.load(workspace, f"{p.STATE}/docs/abstract-parts/{task['key']}.json")
+        validate_abstract_part(result, task)
+        results[task["view"]].append(result)
+    return results
+
+
+def _sample_summaries(summaries):
+    if len(summaries) <= MAX_SUMMARIES_PER_VIEW:
+        return summaries
+    # Evenly spaced representatives, including first and last. Sampling is
+    # for prose only; chapter ordering and publication always use all parts.
+    return [summaries[i*(len(summaries)-1)//(MAX_SUMMARIES_PER_VIEW-1)]
+            for i in range(MAX_SUMMARIES_PER_VIEW)]
+
+
+def prepare_abstracts(workspace, knowledge, topics, planned):
+    parts = read_abstract_parts(workspace, knowledge, topics, planned)
+    views = [v for v in p.VIEW_TITLES if parts.get(v)]
+    if not views:
+        return []
+    coverage = [{"view": view,
+                 "summaries": _sample_summaries([part["summary"] for part in parts[view]])}
+                for view in views]
+    return [_task(workspace, "docs-abstract", {"views": views},
                   {"language": planned["language"], "coverage": coverage})]
 
 
@@ -174,14 +219,10 @@ def validate_abstract(output, task):
     _text(output["project"], 40, 1000, "Project abstract")
     ids = []
     for row in output["views"]:
-        if not isinstance(row, dict) or set(row) != {"view", "abstract", "chapter_ids"}:
-            raise ValueError("Expected view, abstract and ordered chapter IDs.")
+        if not isinstance(row, dict) or set(row) != {"view", "abstract"}:
+            raise ValueError("Expected view and abstract.")
         _text(row["abstract"], 40, 1000, "View abstract")
-        view = row["view"]
-        if not isinstance(view, str) or view not in task["chapter_ids"] or not isinstance(row["chapter_ids"], list):
-            raise ValueError("Unknown view or invalid chapter IDs.")
-        _partition(row["chapter_ids"], task["chapter_ids"][view], "Chapter order")
-        ids.append(view)
+        ids.append(row["view"])
     _partition(ids, task["views"], "Abstract view")
     return output
 
@@ -194,10 +235,17 @@ def read_structure(workspace, knowledge, topics, planned):
     task = abstracts[0]
     abstract = p.load(workspace, f"{p.STATE}/docs/abstracts/{task['key']}.json")
     validate_abstract(abstract, task)
-    lookup = {c["id"]: c for group in chapters.values() for c in group}
+    parts = read_abstract_parts(workspace, knowledge, topics, planned)
+    ordered = {}
+    for view, group in chapters.items():
+        lookup = {c["id"]: c for c in group}
+        rows = [row for part in parts[view] for row in part["chapters"]]
+        _partition([row["id"] for row in rows], lookup, "Global chapter order")
+        # Stable sort by globally defined reading stages; preserve the
+        # model's local order within a stage and deterministic batch order.
+        ordered[view] = [lookup[row["id"]] for row in sorted(rows, key=lambda row: row["stage"])]
     return {
-        "chapters": {row["view"]: [lookup[i] for i in row["chapter_ids"]]
-                     for row in abstract["views"]},
+        "chapters": ordered,
         "project": abstract["project"].strip(),
         "views": {row["view"]: row["abstract"].strip() for row in abstract["views"]},
     }
