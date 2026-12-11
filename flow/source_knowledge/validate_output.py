@@ -5,13 +5,13 @@ import json
 import sys
 
 from pipeline import item_rows, validate_section, validate_topic_proposal
-from documentation_structure import validate_chapters, validate_abstract
+from documentation_structure import validate_chapters, validate_abstract, validate_abstract_part
 
 
 def validate(mode: str, envelope: dict) -> dict:
     task = envelope["item"]
     output = envelope["output"]
-    if mode not in {"extract", "review", "topics", "write", "section-review", "docs-chapters", "docs-abstract"}:
+    if mode not in {"extract", "review", "topics", "write", "section-review", "docs-chapters", "docs-abstract-part", "docs-abstract"}:
         raise ValueError(f"Unknown source-knowledge validator mode: {mode}")
     try:
         if mode == "extract":
@@ -29,6 +29,8 @@ def validate(mode: str, envelope: dict) -> dict:
             validate_topic_proposal(output, task)
         elif mode == "docs-chapters":
             validate_chapters(output, task)
+        elif mode == "docs-abstract-part":
+            validate_abstract_part(output, task)
         elif mode == "docs-abstract":
             validate_abstract(output, task)
         else:

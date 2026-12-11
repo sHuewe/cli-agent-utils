@@ -188,19 +188,20 @@ def test_documentation_structure_validator_subprocesses(tmp_path):
     assert verdict(tmp_path,SOURCE,"docs-chapters",task,output)=={"valid":True}
     output["chapters"][0]["topic_ids"][0]="t1"
     reject(tmp_path,SOURCE,"docs-chapters",task,output,"partition mismatch")
-    task={"views":["functional","technical"],
-          "chapter_ids":{"functional":["f1","f2"],"technical":["t1"]}}
+    task={"view":"functional","chapter_ids":["f1","f2"]}
+    output={"summary":"The verified software provides documented lifecycle functions.",
+            "chapters":[{"id":"f2","stage":0},{"id":"f1","stage":1}]}
+    assert verdict(tmp_path,SOURCE,"docs-abstract-part",task,output)=={"valid":True}
+    for ids in (["f1"], ["f1","f1"], ["f1","t1"], ["f1","unknown"]):
+        invalid={**output,"chapters":[{"id":i,"stage":1} for i in ids]}
+        reject(tmp_path,SOURCE,"docs-abstract-part",task,invalid,"partition mismatch")
+    invalid=deepcopy(output)
+    invalid["chapters"][0]["stage"]=5
+    reject(tmp_path,SOURCE,"docs-abstract-part",task,invalid,"Reading stage")
+    task={"views":["functional","technical"]}
     output={"project":"The verified software provides documented lifecycle functions.",
-            "views":[{"view":view,"abstract":"Describes the verified lifecycle functions and responsibilities.",
-                      "chapter_ids":list(reversed(task["chapter_ids"][view]))}
+            "views":[{"view":view,"abstract":"Describes the verified lifecycle functions and responsibilities."}
                      for view in task["views"]]}
     assert verdict(tmp_path,SOURCE,"docs-abstract",task,output)=={"valid":True}
-    for ids in (["f1"], ["f1","f1"], ["f1","t1"], ["f1","unknown"]):
-        invalid=deepcopy(output)
-        invalid["views"][0]["chapter_ids"]=ids
-        reject(tmp_path,SOURCE,"docs-abstract",task,invalid,"partition mismatch")
-    invalid=deepcopy(output)
-    del invalid["views"][0]["chapter_ids"]
-    reject(tmp_path,SOURCE,"docs-abstract",task,invalid,"ordered chapter IDs")
     output["views"].pop()
     reject(tmp_path,SOURCE,"docs-abstract",task,output,"partition mismatch")
