@@ -505,7 +505,9 @@ def test_phase_a_static_script_arguments_are_authoritative(tmp_path):
                              "exclude":["backend/src"],"include":["*.py"]})
     flow=tomllib.loads((ROOT/"phase-a.toml").read_text(encoding="utf-8"))
     args=flow["steps"][0]["python_script"]["args"]
-    assert args==["inventory","--source-roots","src","--source-files","--exclude","--include"]
+    assert args==["inventory"]
+    assert flow["input_defaults"] == p.DEFAULT
+    assert set(flow["inputs"]) == set(p.DEFAULT)
     result=subprocess.run([sys.executable,str(ROOT/"pipeline.py"),"inventory",
                            "--source-roots","backend/src","frontend/src",
                            "--source-files","pom.xml",
@@ -1106,3 +1108,41 @@ def test_global_outline_large_reduction_and_assignment_independence(tmp_path):
     structure=g.structure(tmp_path,knowledge,topics,planned)
     assert [c["title"] for c in structure["chapters"]["functional"]]==["First","Second"]
     assert {i for c in structure["chapters"]["functional"] for i in c["topic_ids"]}=={f"t-{i}" for i in range(count)}
+
+
+def test_phase_a_root_inputs_from_external_script(tmp_path):
+    import subprocess
+    write(tmp_path, "backend/src/App.java", "class App {}")
+    write(tmp_path, "backend/src/generated/Skip.java", "class Skip {}")
+    write(tmp_path, "pom.xml", "<project/>")
+    # The new invocation is authoritative, even with a stale legacy config.
+    write(tmp_path, p.CONFIG, {"source_roots": ["missing"], "language": "wrong"})
+    flow = tomllib.loads((ROOT / "phase-a.toml").read_text(encoding="utf-8"))
+    settings = {**flow["input_defaults"], "source_roots": ["backend/src"],
+                "source_files": ["pom.xml"], "exclude": ["backend/src/generated"],
+                "language": "de", "max_chunk_chars": 5000}
+    result = subprocess.run(
+        [sys.executable, str(ROOT / "pipeline.py"), "inventory"],
+        cwd=tmp_path, input=json.dumps({"flow_input": settings}), text=True,
+        capture_output=True, check=True,
+    )
+    a = json.loads(result.stdout)
+    assert a["config"] == p.normalize_config(settings)
+    assert set(a["files"]) == {"backend/src/App.java", "pom.xml"}
+    assert not (tmp_path / "flow").exists()
+
+
+def test_outline_root_input_contract_and_override(tmp_path):
+    import global_outline as g
+    for name in ("phase-d", "phase-e", "republish", "outline"):
+        flow = tomllib.loads((ROOT / "documentation" / (name + ".toml")).read_text(encoding="utf-8"))
+        assert set(flow["inputs"]) == set(g.DEFAULTS)
+        assert flow["input_defaults"] == g.DEFAULTS
+        for step in flow["steps"]:
+            if "flow" in step:
+                assert step["input"] == {key: "${input." + key + "}" for key in g.DEFAULTS}
+    write(tmp_path, g.CONFIG, "[chapters]\nbatch_size=1\n")
+    assert g.config(tmp_path)["batch_size"] == 1
+    assert g.config(tmp_path, {**g.DEFAULTS, "batch_size": 8})["batch_size"] == 8
+    with pytest.raises(ValueError):
+        g.config(tmp_path, {"batch_size": True})

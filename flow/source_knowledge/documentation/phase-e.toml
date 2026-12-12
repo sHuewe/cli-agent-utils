@@ -4,6 +4,19 @@ system_prompt_mode = "replace"
 exclude_paths = ["flow"]
 result = "steps.publish.output"
 
+inputs = [
+    "batch_size",
+    "evidence_samples",
+    "evidence_chars",
+    "max_chapters",
+]
+
+[input_defaults]
+batch_size = 12
+evidence_samples = 1
+evidence_chars = 120
+max_chapters = 12
+
 [retry]
 max_attempts = 3
 initial_delay_seconds = 1
@@ -77,3 +90,8 @@ task = "${item}"
 [[steps]]
 id = "publish"
 flow = "flow/source_knowledge/documentation/republish.toml"
+[steps.input]
+batch_size = "${input.batch_size}"
+evidence_samples = "${input.evidence_samples}"
+evidence_chars = "${input.evidence_chars}"
+max_chapters = "${input.max_chapters}"
