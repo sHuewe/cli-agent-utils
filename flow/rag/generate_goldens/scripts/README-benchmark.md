@@ -208,5 +208,14 @@ alle Teilnehmer anwendbar sind.
   kapseln. Async-Cancellation muss bei laufenden Modellaufrufen sauber
   abgewickelt werden
 
+Mit `OFFLINE=True` im Notebook (oder `offline=True` bei `ask_agents()` und
+`evaluate_agents()`) werden ausschließlich bestehende Checkpoints gelesen.
+Es werden keine Agenten oder Judge-Modelle initialisiert bzw. aufgerufen und
+keine Cache-Dateien geschrieben. Die Fresh-Schalter werden ignoriert. Vorhandene
+Fehler bleiben erhalten, fehlende Bewertungen sind `pending`. Noch nicht
+importierte Legacy-Antworten werden nicht übernommen; Legacy-Metriken werden
+ohne Migration gelesen. Agent- und Judge-Identitäten sowie der Cache-Epoch
+müssen zu den vorhandenen Checkpoints passen.
+
 Antwort-Caches und Judge-Reports können vertrauliche Daten enthalten.
 Sie gehören nicht in die Versionsverwaltung.
