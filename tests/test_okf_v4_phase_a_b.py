@@ -1696,3 +1696,16 @@ def test_verification_migration_quarantines_ambiguous_failure(tmp_path):
     assert migrate(tmp_path)["initial_missing"]==1
     with pytest.raises(ValueError):
         select_repairs(tmp_path,1)
+
+
+def test_phase_b_uses_shared_format_from_flow_root():
+    import tomllib
+    flow = tomllib.loads((V4 / "phase-b.toml").read_text(encoding="utf-8"))
+    format_steps = [step for step in flow["steps"]
+                    if step.get("system_prompt_file") == "flow/okf/okf-format.md"]
+    assert len(format_steps) == 4
+    for step in format_steps:
+        assert step["system_prompt_mode"] == "append"
+        assert not step.get("add_file_context")
+    assert all("flow/okf/okf-format.md" not in step.get("add_file_context", [])
+               for step in flow["steps"])
