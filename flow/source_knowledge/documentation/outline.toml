@@ -4,6 +4,19 @@ system_prompt_mode = "replace"
 exclude_paths = ["flow"]
 result = "steps.abstract.output"
 
+inputs = [
+    "batch_size",
+    "evidence_samples",
+    "evidence_chars",
+    "max_chapters",
+]
+
+[input_defaults]
+batch_size = 12
+evidence_samples = 1
+evidence_chars = 120
+max_chapters = 12
+
 [retry]
 max_attempts = 3
 initial_delay_seconds = 1

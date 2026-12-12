@@ -1,6 +1,42 @@
 version = 1
 exclude_paths = ["flow"]
 result = "steps.inventory.output"
+inputs = [
+    "source_roots",
+    "source_files",
+    "exclude",
+    "include",
+    "module_depth",
+    "dependency_mode",
+    "language",
+    "document_layout",
+    "encodings",
+    "max_chunk_chars",
+    "max_chunk_lines",
+    "chapter_batch_size",
+    "chapter_max_topics",
+    "chapter_min_topics",
+    "chapter_evidence_samples",
+    "chapter_evidence_chars",
+]
+
+[input_defaults]
+source_roots = ["src"]
+source_files = []
+exclude = []
+include = []
+module_depth = 2
+dependency_mode = "module"
+language = "en"
+document_layout = "single"
+encodings = {}
+max_chunk_chars = 10000
+max_chunk_lines = 180
+chapter_batch_size = 24
+chapter_max_topics = 16
+chapter_min_topics = 3
+chapter_evidence_samples = 2
+chapter_evidence_chars = 240
 
 [retry]
 max_attempts = 3
@@ -14,22 +50,5 @@ output = "source-knowledge/state/a.json"
 overwrite_output = true
 [steps.python_script]
 path = "flow/source_knowledge/pipeline.py"
-# Configure the input scope here, relative to the workspace.
-# Each list option accepts zero or more values.
-# Example: "--source-files", "pom.xml", "README.md",
-# Example: "--exclude", "src/test/resources",
-# Optional smaller chunks for dense source / model timeouts:
-# "--max-chunk-chars", "5000", "--max-chunk-lines", "90",
-# Defaults: 10000 characters and 180 lines.
-# Optional smaller documentation outline batches (chapter planning only):
-# "--chapter-batch-size", "12", "--chapter-max-topics", "12",
-# "--chapter-min-topics", "3", "--chapter-evidence-samples", "2",
-# "--chapter-evidence-chars", "160",
-args = [
-    "inventory",
-    "--source-roots", "src",
-    "--source-files",
-    "--exclude",
-    "--include",
-]
+args = ["inventory"]
 timeout_seconds = 600

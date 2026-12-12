@@ -6,27 +6,20 @@ v4. Requires Python 3.11+, PyYAML (workspace dependency), and cli-agent-flow
 with Python script steps, structured JSON checkpoints and flow/step system
 prompt support (cli-agent PR #331 or later).
 
-Copy the flow directory together with the existing flow/okf/v4 Python helpers
-into the project workspace (or use the repository itself as workspace).
-Configure source scope directly in `phase-a.toml`, in the inventory step's
-`[steps.python_script]` table:
+Use cli-agent with reusable flow roots and typed root inputs (PR #346).
+Keep this repository separate from the analyzed workspace. From the project,
+set `$utils` to the absolute path of this checkout. No flow definitions,
+prompts, schemas, scripts or project-specific config files need to be copied.
 
-```toml
-args = [
-    "inventory",
-    "--source-roots", "src",
-    "--source-files", "pom.xml",
-    "--exclude", "src/test/resources",
-    "--include",
-]
+```powershell
+$utils = 'C:\dev\cli-agent-utils'
+cli-agent-flow run flow/source_knowledge/phase-a.toml --flow-root $utils --workspace . --input language=de --input-json 'source_files=["pom.xml"]'
 ```
 
-The example explicitly selects `pom.xml`; omit that argument value if the file
-does not exist. The shipped TOML selects only `src` and no individual files.
-No separate configuration file is required. Phase A persists the effective
-configuration in its inventory; subsequent phases use that configuration,
-not the current TOML or optional legacy JSON settings. Rerun Phase A after
-changing configuration.
+Omit `source_files` if no additional file is needed. The shipped defaults
+select only `src`. Phase A persists the effective configuration in its
+inventory; subsequent phases use that configuration, not the current TOML.
+Rerun Phase A after changing source configuration.
 Default source discovery is restricted to the named `src/` input directory.
 Only configured source roots and explicitly listed files are considered;
 the workspace itself is never recursively scanned. The entire workspace-root
@@ -39,13 +32,13 @@ junctions are not traversed. Use one process per workspace.
 
 Run from the target workspace:
 ```powershell
-cli-agent-flow run flow/source_knowledge/phase-a.toml --workspace .
-cli-agent-flow run flow/source_knowledge/phase-b.toml --workspace .
-cli-agent-flow run flow/source_knowledge/phase-c.toml --workspace .
-cli-agent-flow run flow/source_knowledge/okf/phase-d.toml --workspace .
-cli-agent-flow run flow/source_knowledge/okf/phase-e.toml --workspace .
-cli-agent-flow run flow/source_knowledge/documentation/phase-d.toml --workspace .
-cli-agent-flow run flow/source_knowledge/documentation/phase-e.toml --workspace .
+cli-agent-flow run flow/source_knowledge/phase-a.toml --flow-root $utils --workspace .
+cli-agent-flow run flow/source_knowledge/phase-b.toml --flow-root $utils --workspace .
+cli-agent-flow run flow/source_knowledge/phase-c.toml --flow-root $utils --workspace .
+cli-agent-flow run flow/source_knowledge/okf/phase-d.toml --flow-root $utils --workspace .
+cli-agent-flow run flow/source_knowledge/okf/phase-e.toml --flow-root $utils --workspace .
+cli-agent-flow run flow/source_knowledge/documentation/phase-d.toml --flow-root $utils --workspace .
+cli-agent-flow run flow/source_knowledge/documentation/phase-e.toml --flow-root $utils --workspace .
 ```
 Run either or both output branches. Results: source-knowledge/okf/index.md
 and source-knowledge/docs/index.md with separate functional and technical
@@ -85,7 +78,7 @@ All model-containing phases (B, C, both E variants and the documentation outline
 configurable base system prompt with `system/base.md`. Individual LLM steps
 append their specialized role from the same directory. The OKF and documentation
 writers and reviewers have separate roles. Deterministic A, OKF D, the canonical documentation D plan and Python
-steps do not set model-specific prompts. Paths are workspace-relative. The
+steps do not set model-specific prompts. Prompt paths are flow-root-relative. The
 runtime's own MCP, permission, time and structured-output rules are unchanged.
 The task prompts and schemas remain unchanged, and the system prompt files are
 intentionally NOT included in content-addressed checkpoint keys. Editing only
@@ -136,7 +129,7 @@ For an already completed documentation run, update the flow files and run
 only the standalone publication continuation:
 
 ```powershell
-cli-agent-flow run flow/source_knowledge/documentation/republish.toml --workspace .
+cli-agent-flow run flow/source_knowledge/documentation/republish.toml --flow-root $utils --workspace .
 ```
 
 No deletion of Phase A–D or draft/review checkpoints is required. The canonical
@@ -163,10 +156,10 @@ Source discovery decodes BOM-marked UTF-8/16/32, otherwise strict UTF-8,
 Windows-1252 and finally ISO-8859-1. Legacy Java properties files therefore
 need not be excluded. These single-byte encodings are ambiguous; automatic
 selection is a heuristic, not proof of the original encoding. Explicit rules
-in source-knowledge.json override the automatic fallback, for example:
+in the typed `encodings` input override the automatic fallback, for example:
 
-```json
-{"encodings": {"*.properties": "ISO-8859-1"}}
+```powershell
+--input-json 'encodings={"*.properties":"ISO-8859-1"}'
 ```
 
 Rules use workspace-relative fnmatch patterns. Conflicting rules or BOMs
@@ -186,25 +179,17 @@ existing downstream keys change with the implementation and inventory format.
 
 ## Selecting source scope
 
-Use the inventory step's static Python arguments in Phase A. For example,
-to analyze Java source directories and exclude test data:
+Set Phase A root inputs rather than modifying the flow definition. For example:
 
-```toml
-args = ["inventory", "--source-roots", "src", "--source-files", "--exclude", "src/test/resources", "--include"]
+```powershell
+cli-agent-flow run flow/source_knowledge/phase-a.toml --flow-root $utils --workspace . --input-json 'source_roots=["backend/src","frontend/src"]' --input-json 'source_files=["pom.xml","README.md"]' --input-json 'exclude=["backend/src/test/resources"]'
 ```
 
 The default is `source_roots: ["src"]` and `source_files: []`. If `src` does
-not exist, configure the actual source directories; there is no fallback to
-scanning the workspace. Multiple named source roots are supported. Add
-individual files, such as top-level build configuration and README files,
-using `--source-files` (each named file must exist), for example:
-
-```toml
-args = ["inventory", "--source-roots", "backend/src", "frontend/src", "--source-files", "pom.xml", "README.md", "--exclude", "--include"]
-```
-
-For projects with only top-level source files, specify `--source-roots` without values and
-list those files explicitly. All paths are workspace-relative, exact names;
+not exist, select actual source directories; there is no workspace-wide
+fallback. For projects with only top-level files, set
+`--input-json 'source_roots=[]'` and explicitly list `source_files`.
+All paths are workspace-relative, exact names;
 `.` and traversal/absolute paths are rejected. The workspace-root `flow/`
 subtree is reserved for copied pipeline infrastructure and cannot be selected
 as either a root or a file. Include/exclude patterns refine the selected inputs,
@@ -227,11 +212,10 @@ replaced with named directories and/or explicit files.
 ### Chunk sizing for extraction timeouts
 
 For dense source or models that time out on individual extraction requests,
-add the following optional arguments to the Phase A `args` list:
+pass the following optional typed inputs to Phase A:
 
-```toml
-    "--max-chunk-chars", "5000",
-    "--max-chunk-lines", "90",
+```powershell
+--input-json max_chunk_chars=5000 --input-json max_chunk_lines=90
 ```
 
 Defaults remain 10,000 characters and 180 lines; supported integer ranges
@@ -248,20 +232,14 @@ current TOML. Old v4 inventories without the new fields use the original
 defaults. Task keys depend on actual chunk boundaries/content and source
 fingerprints, not the configured limits themselves: unchanged chunks and
 existing review checkpoints remain reusable. No checkpoint deletion is
-required. Legacy JSON config also accepts `max_chunk_chars` and
-`max_chunk_lines`; explicit Phase A arguments take precedence.
+required. For reusable flows, root inputs are authoritative.
 
 ### Legacy chapter sizing (old outline actions only)
 
-For legacy callers of the old outline actions, add optional arguments to the Phase A `args` list (these affect only
-documentation chapter planning, not source extraction or section generation):
+For legacy outline actions only, these optional Phase A inputs affect chapter planning, not extraction or section generation:
 
-```toml
-    "--chapter-batch-size", "12",
-    "--chapter-max-topics", "12",
-    "--chapter-min-topics", "3",
-    "--chapter-evidence-samples", "2",
-    "--chapter-evidence-chars", "160",
+```powershell
+--input-json chapter_batch_size=12 --input-json chapter_max_topics=12 --input-json chapter_min_topics=3 --input-json chapter_evidence_samples=2 --input-json chapter_evidence_chars=160
 ```
 
 Defaults are 24, 16, 3, 2 and 240 respectively. Batch size, max topics,
@@ -281,14 +259,16 @@ Only changed outline tasks need new decisions. Existing inventories without
 these settings use the defaults. The legacy JSON config also accepts the
 corresponding underscore names.
 
-Additional Phase A arguments: `--module-depth`, `--dependency-mode`,
-`--language`, `--document-layout` and `--encodings` (a JSON object string).
-Optional legacy `source-knowledge.json` settings remain supported for options
-not supplied as script arguments. Explicit arguments take precedence; a list
-option with no values clears the corresponding legacy list. The shipped TOML
-explicitly sets all four scope lists. All effective settings are persisted in
-inventory v4, including language and document layout. Changing legacy settings
-or Phase A arguments has no effect on later phases until Phase A is rerun.
+Additional Phase A root inputs: `module_depth`, `dependency_mode`,
+`language`, `document_layout` and `encodings`. Use `--input` for strings and
+`--input-json` for integers, lists and objects. An optional `--input-file`
+can group settings in a workspace TOML/JSON file. All settings have defaults
+in the shared flow. The effective settings are persisted in inventory v4.
+Legacy `source-knowledge.json` and static script flags remain supported for
+direct Python callers without `flow_input`; reusable flow calls instead use
+their resolved root inputs. Transfer old custom settings to CLI inputs (or
+an explicit input file) on the next Phase A run. Existing inventories and
+content-addressed checkpoints are unchanged.
 
 ## Recovering source review failures
 
@@ -360,17 +340,18 @@ Phase B's explicit unresolved extraction review remains a valid finding for its 
 
 ### Global outline configuration (current documentation flow)
 
-Create the optional file `flow/source_knowledge/documentation/config.toml`:
+The documentation Phase D, E, Republish and Outline entry points declare the
+same root inputs, with these defaults: `batch_size=12`, `evidence_samples=1`,
+`evidence_chars=120`, `max_chapters=12`. For example:
 
-```toml
-[chapters]
-batch_size = 12
-evidence_samples = 1
-evidence_chars = 120
-max_chapters = 12
+```powershell
+cli-agent-flow run flow/source_knowledge/documentation/republish.toml --flow-root $utils --workspace . --input-json batch_size=8 --input-json evidence_chars=80
 ```
 
-These are the defaults. Ranges: batch_size 1–24, evidence_samples 1–2,
+Pass identical custom outline inputs to D and E if you want to reuse D's
+outline decisions. No project copy of `documentation/config.toml` is required.
+The old file is read only by direct Python callers without root inputs.
+Transfer any old custom settings to the new inputs. Ranges: batch_size 1–24, evidence_samples 1–2,
 evidence_chars 1–240, max_chapters 1–16 per audience. Settings are read
 directly by all global outline actions. Changing only assignment batch
 size or evidence does not invalidate the global design checkpoints.
