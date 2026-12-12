@@ -10,6 +10,7 @@ This repository is a **monorepo, not a combined MCP distribution**. Each MCP ser
 | --- | --- | --- |
 | [Docker Compose MCP](mcp/compose/README.md) | `cli-agent-compose-mcp` | `cli-agent-compose-mcp` |
 | [Sandbox Code-Validator MCP](mcp/code-validator/README.md) | `cli-agent-code-validator-mcp` | `cli-agent-code-validator-mcp`, `cli-agent-dependency-cache` |
+| [Agent Skills](skills/) | Not a Python package | Reusable skill scripts and guidance |
 | [Flows](flow/) | Not a Python package | TOML workflows and prompts |
 
 The legacy Python build/start validator and its `validate_python_project` tool have been **removed**. The Code-Validator supports Python tests and Java builds/tests but does not duplicate that legacy Python application-start functionality.
