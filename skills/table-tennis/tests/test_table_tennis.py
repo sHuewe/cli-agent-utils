@@ -1,4 +1,7 @@
 import io
+from contextlib import redirect_stderr, redirect_stdout
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 import math
 import json
 from pathlib import Path
@@ -29,6 +32,78 @@ class FakeOpener:
 
 
 class TestSkill(unittest.TestCase):
+    def assert_recovery(self, payload, path="references/commands.md"):
+        self.assertEqual(payload["recovery"]["tool"], "agent__read_skill_resource")
+        self.assertEqual(payload["recovery"]["arguments"],
+                         {"skill": "table-tennis", "path": path})
+
+    def test_cli_syntax_recovery(self):
+        from tt import main
+        for argv in (["--name", "Example Club"], ["search-club"],
+                     ["search-club", "--name", "Example Club", "--unknown"],
+                     ["search-club", "--name", "Example Club", "--page", "bad"]):
+            with self.subTest(argv=argv):
+                err = io.StringIO()
+                with redirect_stderr(err), self.assertRaises(SystemExit) as exc:
+                    main(argv)
+                self.assertEqual(exc.exception.code, 2)
+                self.assert_recovery(json.loads(err.getvalue().splitlines()[0]))
+                self.assertIn("usage:", err.getvalue())
+
+    def test_cli_semantic_recovery(self):
+        from tt import main
+        err = io.StringIO()
+        with redirect_stderr(err):
+            code = main(["next-matches", "--team", "Example II"])
+        self.assertEqual(code, 1)
+        payload = json.loads(err.getvalue())
+        self.assertIn("club number and association", payload["error"])
+        self.assertEqual(payload["request_count"], 0)
+        self.assert_recovery(payload)
+
+    def test_cli_csv_recovery(self):
+        from tt import main
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "matches.csv"
+            path.write_text("invalid,header\n1,2\n", encoding="utf-8")
+            for command in ("player-analysis", "performance-rating"):
+                with self.subTest(command=command):
+                    err = io.StringIO()
+                    with redirect_stderr(err):
+                        code = main([command, "--matches-file", str(path)])
+                    self.assertEqual(code, 1)
+                    self.assert_recovery(json.loads(err.getvalue()),
+                                         "references/context-contract.md")
+
+    def test_cli_api_errors_have_no_usage_recovery(self):
+        from tt import main
+        for response in ({"data": {}}, HTTPError("https://example.invalid", 429, "", {}, None)):
+            with self.subTest(response=response):
+                client = MyTTClient(opener=FakeOpener([response]))
+                err = io.StringIO()
+                with patch("tt.MyTTClient", return_value=client), redirect_stderr(err):
+                    code = main(["club-schedule", "--club-number", "12345",
+                                 "--association", "WTTV", "--season", "26--27"])
+                self.assertEqual(code, 1)
+                payload = json.loads(err.getvalue())
+                self.assertEqual(payload["request_count"], 1)
+                self.assertNotIn("recovery", payload)
+
+    def test_cli_help_and_success_unchanged(self):
+        from tt import main
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err), self.assertRaises(SystemExit) as exc:
+            main(["search-club", "--help"])
+        self.assertEqual(exc.exception.code, 0)
+        self.assertIn("--name", out.getvalue())
+        self.assertEqual(err.getvalue(), "")
+        out = io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(main(["win-probability", "--player", "1200",
+                                   "--opponent", "1300"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["command"], "win-probability")
+        self.assertEqual(err.getvalue(), "")
+
     def test_ttr(self):
         self.assertAlmostEqual(win_probability(1200, 1350), 1/11)
         self.assertEqual(calculate(1200, [1200, 1200], 2)["delta"], 16)

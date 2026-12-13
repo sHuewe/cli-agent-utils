@@ -4,16 +4,99 @@ Alle folgenden Kommandos werden mit agent__execute_skill_script und dem
 exakten Skriptpfad "scripts/tt.py" aufgerufen (einschließlich scripts/,
 niemals "tt.py").
 
-Beispiel für Tool-Argumente:
+## Tool-Aufruf: vollständige Argumente
 
 ```json
-{"skill":"table-tennis","script":"scripts/tt.py","args":["win-probability","--player","1200","--opponent","1300","--rating-kind","ttr"]}
+{"skill":"table-tennis","script":"scripts/tt.py","args":["search-club","--name","Example Club"],"inputs":[]}
 ```
+
+- `args` beginnt mit dem Unterkommando, danach folgen dessen Optionen.
+  Nur globale Optionen wie `--output /output/result.json` stehen davor.
+- Jeder Parameter und jeder Wert ist ein eigenes String-Array-Element.
+  Namen mit Leerzeichen bleiben ein Element, ohne zusätzliche Shell-Anführungszeichen.
+- Bei normalen Online-Abfragen und dateilosen Offline-Rechnungen `inputs: []`
+  verwenden. `inputs` dient ausschließlich der Dateiübergabe (siehe context-contract.md).
+- Bei einer Korrektur immer den vollständigen Aufruf senden, nicht nur die
+  fehlenden Argumente. Keine Unterkommandos oder Parameter erfinden.
 
 Alle Beispiele beziehen sich auf das Skill-Root; die folgenden Kommandozeilen
 sind args des Skript-Tools, keine alternativen Skriptpfade. IDs sind
 Platzhalter. Python 3.11+ mit System-Zeitzonendaten (Europe/Berlin);
-keine pip-Abhängigkeiten. Globales --output steht vor dem Unterkommando.
+keine pip-Abhängigkeiten.
+
+## Kürzesten passenden Workflow wählen
+
+| Frage | Befehle |
+|---|---|
+| Verein finden | search-club |
+| Mannschaften eines Vereins | search-club → club-teams |
+| Spiele eines Vereins an einem bestimmten Tag | search-club → club-schedule → Datum und Spielstatus filtern |
+| Spiele bekannter Mannschaften an einem bestimmten Tag (auch vergangen) | next-matches mit --team-id und --date |
+| Nächster Gegner | next-matches ohne --date |
+| Spielplan einer Mannschaft | team-schedule oder team-results |
+| Ligatabelle | league-table |
+| Meldung / Q-TTR | team-roster |
+| Wahrscheinliche Aufstellung | team-analysis |
+| Historische Doppel | doubles-analysis |
+| Spielerperformance | player-analysis |
+| Prognose bei festen Ratings und Aufstellungen | simulate-bundessystem |
+
+Bereits bekannte, verifizierte Identitäten wiederverwenden. Für eine reine
+Spielplanfrage keine Tabelle, Meldung, Spielerhistorie oder Prognose abrufen.
+
+## Beispiel: Vereinsspiele an einem Kalendertag
+
+1. Vereinsname über den obigen search-club-Aufruf auflösen, sofern unbekannt.
+2. Aus dem eindeutig passenden Eintrag in `data.results` übernehmen:
+   `clubnr` → `--club-number`, `organization_short` → `--association`.
+   Die Vereinsnummer ist keine team_id.
+3. Detaillierten Vereinsspielplan abrufen (Beispielwerte ersetzen):
+
+```json
+{"skill":"table-tennis","script":"scripts/tt.py","args":["club-schedule","--club-number","12345","--association","WTTV","--season","26--27"],"inputs":[]}
+```
+
+4. Aus `data` die Begegnungen am angefragten lokalen Datum (Europe/Berlin)
+   ermitteln, Heim/Gast anhand der expliziten Mannschafts-IDs zuordnen und
+   Spielstatus prüfen. Eine angesetzte Begegnung allein belegt kein gespieltes
+   Match. Relative Datumsangaben zuerst als konkreten Kalendertag auflösen.
+
+Falls nur die Mannschafts-IDs fehlen, liefert folgender Aufruf die
+saisonbezogenen `team_id`, `team_name` und `group_id`:
+
+```json
+{"skill":"table-tennis","script":"scripts/tt.py","args":["club-teams","--club-number","12345","--association","WTTV","--season","26--27"],"inputs":[]}
+```
+
+Bei einer bereits verifizierten Mannschafts-ID kann eine exakte Datumsabfrage
+auch direkt erfolgen (historische Begegnungen eingeschlossen):
+
+```json
+{"skill":"table-tennis","script":"scripts/tt.py","args":["next-matches","--team-id","1234567","--season","26--27","--date","2026-12-11"],"inputs":[]}
+```
+
+Mit bekannter Gruppen-ID und Verband den detaillierten Modus bevorzugen.
+Ohne diese Metadaten liefert der einfache Modus keine gesicherte Heim/Gast-Zuordnung.
+Für eine Ligatabelle ist die Gruppen-ID erforderlich, nicht die Vereinsnummer.
+Bei reinen Berechnungen ist kein vorheriger Vereinsabruf nötig:
+
+```json
+{"skill":"table-tennis","script":"scripts/tt.py","args":["win-probability","--player","1200","--opponent","1300","--rating-kind","ttr"],"inputs":[]}
+```
+
+## Fehlerbehandlung
+
+Bei exit_code=2 (Syntax) oder einer ungültigen Parameterkombination den
+in stderr angebotenen Ressourcenaufruf nutzen, sofern die Referenz noch
+nicht im Kontext vorliegt. Danach genau einen vollständig korrigierten
+Aufruf versuchen. Fehlt weiterhin eine verifizierte Eingabe, diese gezielt
+beschaffen oder die Einschränkung benennen; keine Argumente raten.
+CSV-Vertragsfehler verweisen auf context-contract.md.
+API-/Schemafehler sind keine Syntaxfehler: nicht mit geratenen Parametern
+oder automatischen alternativen Endpunktaufrufen umgehen. Bei Zugriffslimit
+oder HTTP 429 keine weiteren Abfragen durchführen.
+
+## Befehlsreferenz
 
 - `search-club --name "Example Club"` und `search-player --name "Example Player"`: gezielte anonyme Suche, optional --page.
 - `club-teams --club-number 12345 --association WTTV --season 26--27`: exakter Saisonfilter, team_id, group_id, team_name und league_name.

@@ -17,6 +17,37 @@ from player_performance import (read_matches, read_match_csv, player_analysis, c
                                 team_compare, player_id)
 from performance_report import render_report, assemble_report, read_text
 
+def resource_recovery(path="references/commands.md"):
+    """Static skill guidance only; never derive instructions from API data."""
+    return {
+        "instruction": ("Lies diese Skill-Ressource vor dem nächsten Versuch. "
+                        "Rate keine Argumente. Sende den vollständigen korrigierten Tool-Aufruf "
+                        "mit Unterkommando und allen erforderlichen Argumenten."),
+        "tool": "agent__read_skill_resource",
+        "arguments": {"skill": "table-tennis", "path": path},
+    }
+
+
+class SkillArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        # Put the recovery hint first, before potentially long argparse usage.
+        print(json.dumps({"error": message, "recovery": resource_recovery()},
+                         ensure_ascii=False), file=sys.stderr)
+        self.print_usage(sys.stderr)
+        self.exit(2)
+
+
+class ContextInputError(ValueError):
+    """Invalid caller-provided CSV content or identity mapping."""
+
+
+def read_context_csv(reader, *args):
+    try:
+        return reader(*args)
+    except (ValueError, csv.Error) as exc:
+        raise ContextInputError(str(exc)) from exc
+
+
 def current_season():
     now = datetime.now(ZoneInfo("Europe/Berlin"))
     year = now.year if now.month >= 7 else now.year - 1
@@ -37,7 +68,7 @@ def team_args(p):
 
 
 def parser():
-    p = argparse.ArgumentParser(description=__doc__)
+    p = SkillArgumentParser(description=__doc__)
     p.add_argument("--output", type=Path, help="Optional JSON artifact path, e.g. /output/result.json")
     sub = p.add_subparsers(dest="command", required=True)
     for command in ("search-club", "search-player"):
@@ -167,7 +198,8 @@ def parser():
 def _performance_command(a):
     rows = None
     if a.matches_file is not None:
-        rows = read_matches(a.matches_file)
+        rows = (read_context_csv(read_matches, a.matches_file)
+                if a.matches_file.suffix.lower() == ".csv" else read_matches(a.matches_file))
         if getattr(a, "wins", None) is not None:
             raise ValueError("--wins is not valid with --matches-file; use recorded outcomes")
         opponents = [row["opponent_rating"] for row in rows]
@@ -205,7 +237,7 @@ def dispatch(a, c):
         return _performance_command(a)
     if cmd == "player-analysis":
         if a.matches_file.suffix.lower() == ".csv":
-            rows, league = read_match_csv(a.matches_file)
+            rows, league = read_context_csv(read_match_csv, a.matches_file)
         else:
             rows, league = read_matches(a.matches_file), None
         reference, reference_date = a.reference_ttr, a.reference_date
@@ -213,7 +245,7 @@ def dispatch(a, c):
         if a.ratings_file is not None:
             if a.player_id is None or a.reference_date is not None:
                 raise ValueError("--ratings-file requires --player-id and supplies the reference date")
-            record = current_rating(a.ratings_file, a.player_id)
+            record = read_context_csv(current_rating, a.ratings_file, a.player_id)
             reference, reference_date = record["ttr"], record["date"]
         return {**player_analysis(rows, a.player_id, reference, reference_date,
                                   a.windows, a.stride, a.k, league,
@@ -298,7 +330,14 @@ def main(argv=None):
             print(encoded)
         return 0
     except (APIError, ValueError, OSError, KeyError, TypeError, csv.Error) as exc:
-        print(json.dumps({"error": str(exc), "request_count": client.requests}, ensure_ascii=False), file=sys.stderr)
+        payload = {"error": str(exc), "request_count": client.requests}
+        if isinstance(exc, ContextInputError):
+            payload["recovery"] = resource_recovery("references/context-contract.md")
+        elif isinstance(exc, ValueError) and client.requests == 0:
+            # Expected offline argument validation (including combinations).
+            # Do not suggest usage retries for network or response-schema failures.
+            payload["recovery"] = resource_recovery()
+        print(json.dumps(payload, ensure_ascii=False), file=sys.stderr)
         return 1
 
 
