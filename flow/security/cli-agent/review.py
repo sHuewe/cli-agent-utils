@@ -270,7 +270,8 @@ def prepare_cross(root, envelope):
     if current_hash != task["snapshot_sha256"]:
         raise ValueError("Source snapshot changed; start a fresh review.")
     reports_by_id(reports, task)
-    return {**task, "key": "cross-" + digest({"task": task, "reports": reports})[:24]}
+    return {**task, "input_key": task["key"],
+            "key": "cross-" + digest({"task": task, "reports": reports})[:24]}
 
 
 def validate_reference(root, files, reference):
@@ -320,7 +321,7 @@ def validate_report(root, envelope, cross=False):
         reports = envelope["inputs"]["reviews"]
         candidates = reports_by_id(reports, task)
         if task["key"] != "cross-" + digest({
-            "task": {**task, "key": "cross-input-" + task["domains"][0]["key"].rsplit("-", 1)[-1]},
+            "task": {**{k: v for k, v in task.items() if k != "input_key"}, "key": task["input_key"]},
             "reports": reports,
         })[:24]:
             raise ValueError("Cross-review task does not match the domain reports.")
