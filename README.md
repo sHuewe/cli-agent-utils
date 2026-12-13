@@ -62,4 +62,6 @@ The GitHub Actions workflow tests each distribution in a **fresh, isolated** env
 
 `flow/` remains a collection of self-contained cli-agent flow-runner configurations and prompts, including `flow/okf/`. It is not a Python package and is not installed with an MCP server.
 
+Source Knowledge, OKF v4 and RAG Golden Generator support a separate shared checkout via `cli-agent-flow run flow/.../flow.toml --flow-root /path/to/cli-agent-utils --workspace /path/to/project` (requires cli-agent PR #346). Project-specific parameters are passed with `--input`, `--input-json` or `--input-file`; generated data/checkpoints remain in the project workspace. See the respective READMEs for actual entry points and defaults. Older OKF flows retain their existing workspace-local configuration conventions.
+
 See [architecture, packaging and migration](docs/architecture.md), the [Compose README](mcp/compose/README.md), the [Code-Validator documentation](mcp/code-validator/README.md), and the [Code-Validator Docker image guide](mcp/code-validator/docs/images.md).

@@ -32,8 +32,16 @@ def test_nested_flow_and_prompt_paths_exist():
 
 
 def test_golden_checkpoint_contract_is_exactly_unchanged():
+    golden_flow = _load(GOLDEN / "flow.toml")
+    legacy_flow = _load(NEW / "flow.toml")
     golden_inventory = _steps(GOLDEN / "flow.toml")["inventory"]
     source = _steps(NEW / "flow.toml")
+    # Only the parameter transport changed: compare the effective default
+    # inventory directory and all other step properties exactly.
+    assert golden_inventory["filesystem_operation"]["directory"] == "${input.doctrine_path}"
+    assert source["inventory"]["filesystem_operation"]["directory"] == "${var.doctrine_path}"
+    golden_inventory["filesystem_operation"]["directory"] = golden_flow["input_defaults"]["doctrine_path"]
+    source["inventory"]["filesystem_operation"]["directory"] = legacy_flow["vars"]["doctrine_path"]
     assert source["inventory"] == golden_inventory
     assert source["analyze_documents"]["flow"] == "flow/rag/generate_goldens/flows/analyze-document.toml"
     assert source["analyze_documents"]["foreach"] == "steps.inventory.output.files"

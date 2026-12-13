@@ -19,13 +19,16 @@ KINDS = ("docs-global-summary", "docs-global-reduce-1", "docs-global-reduce-2",
          "docs-global-abstract")
 
 
-def config(workspace):
-    path = p.safe(workspace, CONFIG, missing=True)
-    raw = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
-    if set(raw) - {"chapters"} or not isinstance(raw.get("chapters", {}), dict):
-        raise ValueError("Expected [chapters] documentation configuration.")
-    settings = raw.get("chapters", {})
-    if set(settings) - DEFAULTS.keys():
+def config(workspace, settings=None):
+    if settings is None:
+        # Legacy direct Python callers only. Reusable flows supply settings
+        # explicitly via their root/subflow inputs, never a project copy.
+        path = p.safe(workspace, CONFIG, missing=True)
+        raw = tomllib.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+        if set(raw) - {"chapters"} or not isinstance(raw.get("chapters", {}), dict):
+            raise ValueError("Expected [chapters] documentation configuration.")
+        settings = raw.get("chapters", {})
+    if not isinstance(settings, dict) or set(settings) - DEFAULTS.keys():
         raise ValueError("Unknown global chapter configuration field.")
     result = {**DEFAULTS, **settings}
     for key, maximum in LIMITS.items():
@@ -204,8 +207,8 @@ def _abstract_tasks(workspace, knowledge, topics, planned, cfg):
                   {"language": planned["language"], "coverage": coverage})]
 
 
-def tasks(workspace, action, knowledge, topics, planned):
-    cfg = config(workspace)
+def tasks(workspace, action, knowledge, topics, planned, *, settings=None):
+    cfg = config(workspace, settings)
     args = (workspace, knowledge, topics, planned)
     if action == "docs-global-summary":
         return _summary_tasks(*args)
@@ -218,8 +221,8 @@ def tasks(workspace, action, knowledge, topics, planned):
     return handlers[action](*args, cfg)
 
 
-def structure(workspace, knowledge, topics, planned):
-    cfg = config(workspace)
+def structure(workspace, knowledge, topics, planned, *, settings=None):
+    cfg = config(workspace, settings)
     args = (workspace, knowledge, topics, planned, cfg)
     chapters = _chapters(*args)
     abstract_tasks = _abstract_tasks(*args)

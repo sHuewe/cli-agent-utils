@@ -18,17 +18,19 @@ so this corpus can be reused without preserving old generator checkpoints.
 
 ## A – strict contract, V3 import
 
-Run from the workspace root. Python 3.11+ standard library only:
+Run from the project workspace root, with the utils checkout kept separately.
+Use cli-agent with reusable flow roots (PR #346). Python 3.11+ standard library only:
 
 ```powershell
-py .\flow\okf\v4\migrate_v3.py --workspace .
+$utils = 'C:\dev\cli-agent-utils'
+py "$utils/flow/okf/v4/migrate_v3.py" --workspace .
 ```
 
 This is a **dry-run** by default. Apply the migration after checking the
 validation report:
 
 ```powershell
-py .\flow\okf\v4\migrate_v3.py --workspace . --apply
+py "$utils/flow/okf/v4/migrate_v3.py" --workspace . --apply
 ```
 
 Defaults: V3 generated tree `okf-batched-generated-v3/`, V3 state
@@ -41,8 +43,8 @@ If the source document paths in V3 `sections.json`, scan evidence and
 concept evidence are rooted in `md/` instead of `doctrines/`, run:
 
 ```powershell
-py .\flow\okf\v4\migrate_v3.py --workspace . --document-root md
-py .\flow\okf\v4\migrate_v3.py --workspace . --document-root md --apply
+py "$utils/flow/okf/v4/migrate_v3.py" --workspace . --document-root md
+py "$utils/flow/okf/v4/migrate_v3.py" --workspace . --document-root md --apply
 ```
 
 This option only selects the **existing, original input Markdown**. Generated
@@ -137,6 +139,10 @@ from V3; B only accepts a complete, unmodified Phase-A snapshot.
 
 Phase B requires `PyYAML>=6.0,<7` in the interpreter running the Flow Python-script steps (`python -m pip install 'PyYAML>=6.0,<7'`). This dependency is declared in the workspace `pyproject.toml` and installed for repository CI tests.
 
+The shared OKF format guide is loaded as a trusted step system prompt in
+append mode, not as a workspace context file. No copy of `flow/` is needed.
+Existing checkpoint output paths and content-addressed keys are unchanged.
+
 The normal Phase-B Flow intentionally skips the optional independent
 full-source re-extraction: it would require thousands of sequential LLM
 calls for large source collections. It still **strictly reconciles every
@@ -152,8 +158,8 @@ and restructure concept content only in separately staged B trees. No LLM
 writes source Markdown directly and **B creates zero `index.md` pages**.
 
 ```powershell
-cli-agent-flow validate flow/okf/v4/phase-b.toml --workspace .
-cli-agent-flow run flow/okf/v4/phase-b.toml --workspace .
+cli-agent-flow validate flow/okf/v4/phase-b.toml --flow-root $utils --workspace .
+cli-agent-flow run flow/okf/v4/phase-b.toml --flow-root $utils --workspace .
 ```
 
 The B Flow runs in this order:
@@ -222,8 +228,8 @@ identities and evidence are never invented or reassigned.
 Run C **only after B has completed successfully**:
 
 ```powershell
-cli-agent-flow validate flow/okf/v4/phase-c.toml --workspace .
-cli-agent-flow run flow/okf/v4/phase-c.toml --workspace .
+cli-agent-flow validate flow/okf/v4/phase-c.toml --flow-root $utils --workspace .
+cli-agent-flow run flow/okf/v4/phase-c.toml --flow-root $utils --workspace .
 ```
 
 1. `link_candidates` validates certified B and produces bounded candidates
@@ -329,9 +335,9 @@ Stop any running flow before migrating. From the workspace root, with the
 updated v4 scripts and schemas:
 
 ```powershell
-python flow/okf/v4/migrate_quality_reviews.py
-python flow/okf/v4/migrate_quality_reviews.py --apply
-cli-agent-flow run flow/okf/v4/phase-b.toml --workspace .
+python "$utils/flow/okf/v4/migrate_quality_reviews.py"
+python "$utils/flow/okf/v4/migrate_quality_reviews.py" --apply
+cli-agent-flow run flow/okf/v4/phase-b.toml --flow-root $utils --workspace .
 ```
 
 The first command is read-only. The second backs up every affected original
@@ -357,8 +363,8 @@ If B has already completed merge_review but apply_merges failed, stop any
 running flow and generate the continuation from the current canonical flow:
 
 ```powershell
-python flow/okf/v4/prepare_resume_b.py
-cli-agent-flow run flow/okf/v4/phase-b-from-merge.toml --workspace .
+python "$utils/flow/okf/v4/prepare_resume_b.py"
+cli-agent-flow run flow/okf/v4/phase-b-from-merge.toml --flow-root $utils --workspace .
 ```
 
 Use the same model and other CLI arguments as before. This continuation starts
@@ -382,8 +388,8 @@ a warning, not a successful empty result.
 For an existing run, stop the flow and migrate the old verdict checkpoints:
 
 ```powershell
-python flow/okf/v4/migrate_verification.py
-python flow/okf/v4/migrate_verification.py --apply
+python "$utils/flow/okf/v4/migrate_verification.py"
+python "$utils/flow/okf/v4/migrate_verification.py" --apply
 ```
 
 The first command is read-only. The second backs up changed originals under
@@ -396,8 +402,8 @@ or quarantined, resume at verification. For a run stopped at the first
 repair selection with all initial verdicts now valid, resume directly:
 
 ```powershell
-python flow/okf/v4/prepare_resume_b.py --from repair-1
-cli-agent-flow run flow/okf/v4/phase-b-from-repair-1.toml --workspace .
+python "$utils/flow/okf/v4/prepare_resume_b.py" --from repair-1
+cli-agent-flow run flow/okf/v4/phase-b-from-repair-1.toml --flow-root $utils --workspace .
 ```
 
 Supported boundaries (`--from`): `merge` (default), `verification` (initial

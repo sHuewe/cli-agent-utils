@@ -1103,7 +1103,7 @@ def inline_model_context(workspace, action, result):
     return {"tasks": tasks}
 
 
-def run(workspace, action, mode=None, *, cfg=None, review_round=None):
+def run(workspace, action, mode=None, *, cfg=None, review_round=None, outline_config=None):
     if action=="inventory":
         return inventory(workspace, cfg)
     if cfg is not None:
@@ -1136,8 +1136,8 @@ def run(workspace, action, mode=None, *, cfg=None, review_round=None):
         from global_outline import tasks, structure
         if action == "docs-global-publish":
             return publish(workspace,mode,knowledge,topics,planned,
-                           structure=structure(workspace,knowledge,topics,planned))
-        return {"tasks": tasks(workspace,action,knowledge,topics,planned)}
+                           structure=structure(workspace,knowledge,topics,planned, settings=outline_config))
+        return {"tasks": tasks(workspace,action,knowledge,topics,planned, settings=outline_config)}
     if action in ("docs-chapters", "docs-abstract-part", "docs-abstract", "publish-structured-docs"):
         if mode != "docs":
             raise ValueError("Documentation structure requires docs mode.")
@@ -1179,7 +1179,10 @@ def main():
     parser.add_argument("--encodings", type=json.loads,
                         help="JSON object mapping workspace-relative patterns to encodings.")
     args=parser.parse_args()
-    json.load(sys.stdin)
+    envelope = json.load(sys.stdin)
+    flow_input = envelope.get("flow_input", {})
+    if not isinstance(flow_input, dict):
+        parser.error("flow_input must be an object.")
     workspace = Path.cwd().resolve()
     overrides = {field: getattr(args, field) for field in DEFAULT
                  if getattr(args, field) is not None}
@@ -1189,8 +1192,18 @@ def main():
         parser.error("--mode is required")
     if (args.action == "review-retry") != (args.review_round is not None):
         parser.error("--review-round is required only for review-retry")
-    cfg = config(workspace, overrides) if args.action == "inventory" else None
-    result = run(workspace,args.action,args.mode,cfg=cfg,review_round=args.review_round)
+    if args.action == "inventory":
+        # Root inputs already contain resolved defaults. They are the complete
+        # configuration for reusable flows; direct script callers retain the
+        # legacy JSON/argument interface when no root inputs were supplied.
+        if flow_input and overrides:
+            parser.error("Do not combine inventory root inputs and script configuration arguments.")
+        cfg = normalize_config(flow_input) if flow_input else config(workspace, overrides)
+    else:
+        cfg = None
+    outline_config = flow_input if args.action.startswith("docs-global-") and flow_input else None
+    result = run(workspace,args.action,args.mode,cfg=cfg,review_round=args.review_round,
+                 outline_config=outline_config)
     if args.inline_context:
         result = inline_model_context(workspace, args.action, result)
     print(json.dumps(result,ensure_ascii=True))

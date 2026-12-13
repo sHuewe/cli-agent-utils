@@ -64,16 +64,20 @@ the reference answer, including contextual metrics where applicable.
 
 ## Run
 
-From the workspace containing `doctrines/` and the flow files:
+From the project workspace containing `doctrines/`, with utils in a separate checkout:
 
 ```bash
-cli-agent-flow validate flow/rag/generate_goldens/flow.toml --workspace .
-cli-agent-flow run flow/rag/generate_goldens/flow.toml --workspace .
-python flow/rag/generate_goldens/scripts/export.py --workspace .
+utils=/path/to/cli-agent-utils
+cli-agent-flow validate flow/rag/generate_goldens/flow.toml --flow-root "$utils" --workspace .
+cli-agent-flow run flow/rag/generate_goldens/flow.toml --flow-root "$utils" --workspace .
+python "$utils/flow/rag/generate_goldens/scripts/export.py" --workspace .
 ```
 
-Set `[vars].doctrine_path` in `flow.toml` if the corpus is elsewhere in
-the workspace. Python 3.11+ and cli-agent with the existing `inventory`,
+Override the default source directory with `--input doctrine_path=md` (or an
+explicit input file); no flow definition needs editing. Existing output paths
+are unchanged; use a different workspace or remove selected stale checkpoints
+when switching corpora as appropriate. Python 3.11+ and cli-agent with reusable
+flow roots (PR #346) and the existing `inventory`,
 `markdown_sections`, nested flows, conditional steps, and
 `json_operation=batch` are required. No external Python dependencies
 are needed for export. The flow does not install or run DeepEval, and the

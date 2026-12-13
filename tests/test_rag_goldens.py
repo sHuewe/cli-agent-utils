@@ -920,3 +920,11 @@ def test_export_skips_unusable_optional_plan_without_losing_base(tmp_path):
     assert len(summary["variant_plan_warnings"]) == 2
     output = json.loads((tmp_path / "rag-goldens/goldens.json").read_text())
     assert [g["id"] for g in output] == [group["id"]]
+
+
+def test_golden_generator_root_inputs():
+    root = config(BASE / "flow.toml")
+    assert root["inputs"] == ["doctrine_path"]
+    assert root["input_defaults"] == {"doctrine_path": "doctrines"}
+    inventory = next(step for step in root["steps"] if step["id"] == "inventory")
+    assert inventory["filesystem_operation"]["directory"] == "${input.doctrine_path}"
