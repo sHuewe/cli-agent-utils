@@ -1,0 +1,113 @@
+version = 1
+system_prompt_file = "flow/security/cli-agent/system.md"
+system_prompt_mode = "replace"
+exclude_paths = ["docs/security-report-ki", "docs/security-review-followup.md", "docs/security-review-followup.de.md", "security-review"]
+inputs = ["revision", "run_id", "model_label", "language"]
+
+[input_defaults]
+run_id = "rc1"
+model_label = "internal-glm"
+language = "de"
+
+[retry]
+max_attempts = 2
+initial_delay_seconds = 2
+backoff_multiplier = 2
+max_delay_seconds = 10
+
+# Host-side inventory; no source text or LLM calls.
+[[steps]]
+id = "inventory"
+output = "security-review/${input.run_id}/inventory.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/security/cli-agent/review.py"
+args = ["inventory"]
+timeout_seconds = 120
+
+# Independent read-only sessions. Ordinary checkpoints bind the actual snapshot
+# and review contract, not just the domain name.
+[[steps]]
+id = "review"
+foreach = "steps.inventory.output.domains"
+iteration_id = "${item.key}"
+prompt_file = "flow/security/cli-agent/prompts/domain.md"
+output = "security-review/${input.run_id}/domains/${item.key}.json"
+response_format = "json"
+output_schema = "flow/security/cli-agent/schemas/domain.json"
+overwrite_output = false
+workspace_access = "read"
+with_data = false
+skills = []
+json_restart_attempts = 1
+[steps.tool_policy]
+allowed_tools = ["os__list_files", "os__read_file", "os__search_text", "agent__update_plan", "agent__add_evidence", "agent__update_evidence", "agent__remove_evidence"]
+[steps.output_validator]
+path = "flow/security/cli-agent/review.py"
+args = ["validate"]
+retries = 1
+timeout_seconds = 120
+[steps.vars]
+task = "${item}"
+
+# Bind the cross-review key to the actual verified domain checkpoint contents.
+[[steps]]
+id = "prepare_cross"
+foreach = "steps.inventory.output.cross_tasks"
+iteration_id = "${item.key}"
+output = "security-review/${input.run_id}/cross-input/${item.key}.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/security/cli-agent/review.py"
+args = ["prepare-cross"]
+timeout_seconds = 120
+[steps.json_inputs.reviews]
+iterate = "item.domains[]"
+path = "security-review/${input.run_id}/domains/${each.key}.json"
+
+[[steps]]
+id = "cross"
+foreach = "steps.prepare_cross.output.iterations"
+iteration_id = "${item.output.key}"
+prompt_file = "flow/security/cli-agent/prompts/cross.md"
+output = "security-review/${input.run_id}/cross/${item.output.key}.json"
+response_format = "json"
+output_schema = "flow/security/cli-agent/schemas/cross.json"
+overwrite_output = false
+workspace_access = "read"
+with_data = false
+skills = []
+json_restart_attempts = 1
+[steps.tool_policy]
+allowed_tools = ["os__list_files", "os__read_file", "os__search_text", "agent__update_plan", "agent__add_evidence", "agent__update_evidence", "agent__remove_evidence"]
+[steps.output_validator]
+path = "flow/security/cli-agent/review.py"
+args = ["validate-cross"]
+retries = 1
+timeout_seconds = 120
+[steps.vars]
+task = "${item.output}"
+[steps.json_inputs.reviews]
+iterate = "item.output.domains[]"
+path = "security-review/${input.run_id}/domains/${each.key}.json"
+
+# Human-readable synthesis. JSON checkpoints remain the authoritative records.
+[[steps]]
+id = "report"
+prompt_file = "flow/security/cli-agent/prompts/report.md"
+output = "security-review/${input.run_id}/report.md"
+response_format = "text"
+overwrite_output = true
+ai_label = "inline"
+workspace_access = "none"
+with_data = false
+skills = []
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+revision = "${input.revision}"
+snapshot = "${steps.inventory.output.snapshot_sha256}"
+model_label = "${input.model_label}"
+language = "${input.language}"
+reviews = "${steps.review.output}"
+cross = "${steps.cross.output}"
