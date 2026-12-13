@@ -1,0 +1,75 @@
+# Relevante Werte in config.toml oder .cli-agent/project.toml übernehmen.
+# Benötigt cli-agent Skill-Context-Unterstützung; Skripte lesen dies nicht direkt.
+[skills.config.table-tennis]
+club = "Example club"
+club_number = "12345" # durch verifizierte clubnr ersetzen
+association = "WTTV"
+player = "Example player"
+default_team = "2" # Alias in der folgenden teams-Tabelle
+# Optionaler vom Nutzer bereitgestellter aktueller TTR (kein Q-TTR):
+# ttr = 1200
+# ttr_date = 2026-12-06
+
+# Explizite Aliase, keine API-Namen oder IDs. Beispiel-IDs durch verifizierte
+# club-teams-Werte ersetzen. IDs, Gruppe und Liga gelten für ihre Saison.
+[skills.config.table-tennis.teams."2"]
+name = "Erwachsene II (4er)"
+season = "26--27"
+# team_id = "1234567"
+# group_id = "123456"
+# league_name = "Example league"
+
+[skills.config.table-tennis.teams."3"]
+name = "Erwachsene III (4er)"
+season = "26--27"
+# team_id = "2345678"
+# group_id = "234567"
+# league_name = "Example league"
+# Je Alias mindestens verifizierter exakter Name oder ID mit Saison nötig.
+# IDs bei Saisonwechsel aktualisieren; niemals aus Alias ableiten.
+# Alte numerische teams-Arrays bei Migration entfernen.
+
+# Optionale benannte UTF-8-Dateien; Pfade relativ zum eigenen
+# workspace/.cli-agent/context, danach globalem cli-agent/context.
+# Inline-Dateien liefern Inhalte bei Aktivierung, Resources Metadaten.
+# Beide unterstützen direkte context_file-Eingaben. Siehe context-contract.md.
+# [skills.context_files.table-tennis]
+# own_ratings = "ttrvalues/own.csv"
+# [skills.context_files.table-tennis.opponent_ratings]
+# path = "ttrvalues/opponent.csv"
+# description = "Aktuelle TTR (kein Q-TTR); Stichtag in date."
+# Kanonischer CSV-Header: player_id,ttr,date,player_name,club.
+# Erste drei Felder Pflicht, Name/Verein empfohlen. Q-TTR getrennt halten.
+
+# Benannte Resource und explizite nichtrekursive Collection. Echte Daten
+# bleiben im privaten Context-Ordner, nicht im Repository.
+# [skills.context_files.table-tennis.current_ratings]
+# path = "ratings/current.csv"
+# mode = "resource"
+# description = "Aktuelle TTR-Tabelle: player_id,ttr,date"
+# [skills.context_collections.table-tennis.histories]
+# directory = "matches/season"
+# extensions = [".csv"]
+# description = "Gewertete Einzel pro player_id: Datum,Mannschaft,Spieler,TTR_Gegner,Ergebnis,TTR_INITIAL"
+
+# Beispiel: getrennte aktuelle TTR und Einzelhistorien zweier Vereine.
+# Kommentare entfernen und Namen/Pfade anpassen. Namen sind beliebig;
+# Zuordnung über exakte player_id und Historien-Dateiname ohne Endung.
+# Private Daten außerhalb des Repositorys. Collections sind stets Resources:
+# kein mode-Schlüssel in context_collections.
+# [skills.context_files.table-tennis.current_ratings_own]
+# path = "ratings/own.csv"
+# mode = "inline"
+# description = "Aktuelle eigene Vereins-TTR (kein Q-TTR); player_id,ttr,date,player_name,club"
+# [skills.context_files.table-tennis.current_ratings_opponent]
+# path = "ratings/opponent.csv"
+# mode = "inline"
+# description = "Aktuelle gegnerische Vereins-TTR (kein Q-TTR); player_id,ttr,date,player_name,club"
+# [skills.context_collections.table-tennis.histories_own]
+# directory = "matches/season/own"
+# extensions = [".csv"]
+# description = "Gewertete Einzel eigener Verein; Dateiname = player_id.csv; eigene und gegnerische initiale TTR"
+# [skills.context_collections.table-tennis.histories_opponent]
+# directory = "matches/season/opponent"
+# extensions = [".csv"]
+# description = "Gewertete Einzel gegnerischer Verein; Dateiname = player_id.csv; eigene und gegnerische initiale TTR"
