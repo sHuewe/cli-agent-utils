@@ -1,0 +1,29 @@
+{
+  "detail_level": "medium",
+  "max_facts": 48,
+  "gap_chunks": 8,
+  "articles": [
+    {
+      "title": "Die Software lokal starten",
+      "goal": "Eine lokale Instanz installieren, konfigurieren, starten und prüfen",
+      "audience": "user",
+      "questions": [
+        "Welche Voraussetzungen sind erforderlich?",
+        "Wie starte und überprüfe ich die Software?"
+      ],
+      "source_paths": [
+        "README.md",
+        "**/application*.yml"
+      ]
+    },
+    {
+      "title": "Eine Integration implementieren",
+      "goal": "Die vorhandenen Erweiterungspunkte für eine neue Integration verwenden",
+      "audience": "developer",
+      "questions": [
+        "Welche Schnittstellen muss ich implementieren?",
+        "Wie wird die Integration registriert?"
+      ]
+    }
+  ]
+}

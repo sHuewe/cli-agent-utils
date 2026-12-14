@@ -123,6 +123,8 @@ def test_system_prompt_roles_are_scoped_to_model_steps():
         "phase-c.toml": {"group": "topics"},
         "okf/phase-e.toml": {"write": "write-okf", "review": "review-okf"},
         "documentation/phase-e.toml": {"write": "write-docs", "review": "review-docs"},
+        "documentation/run.toml": {name: "editorial" for name in ("design","select","write","review")},
+        "howto/run.toml": {name: "editorial" for name in ("select","gap","gap_review","write","review")},
         "documentation/outline.toml": {name: "structure-docs" for name in
             ("summary","reduce_1","reduce_2","design","assign","describe","abstract")},
     }

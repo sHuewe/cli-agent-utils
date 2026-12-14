@@ -1,0 +1,183 @@
+version = 1
+system_prompt_file = "flow/source_knowledge/system/base.md"
+system_prompt_mode = "replace"
+exclude_paths = ["flow"]
+result = "steps.publish.output"
+inputs = ["articles","detail_level","max_facts","selection_batch_size","gap_chunks"]
+
+[input_defaults]
+articles = []
+detail_level = "medium"
+max_facts = 48
+selection_batch_size = 12
+gap_chunks = 8
+
+[retry]
+max_attempts = 3
+initial_delay_seconds = 1
+backoff_multiplier = 2
+max_delay_seconds = 10
+
+[[steps]]
+id = "select_tasks"
+output = "source-knowledge/state/editorial/howto/select-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["select", "howto"]
+timeout_seconds = 600
+
+[[steps]]
+id = "select"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.select_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-select.md"
+output_schema = "flow/source_knowledge/schemas/editorial-select.json"
+output = "source-knowledge/state/editorial/howto/select/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "select"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "gap_tasks"
+output = "source-knowledge/state/editorial/howto/gap-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["gap", "howto"]
+timeout_seconds = 600
+
+[[steps]]
+id = "gap"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.gap_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-gap.md"
+output_schema = "flow/source_knowledge/schemas/editorial-gap.json"
+output = "source-knowledge/state/editorial/howto/gap/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "gap"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "gap_review_tasks"
+output = "source-knowledge/state/editorial/howto/gap-review-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["gap-review", "howto"]
+timeout_seconds = 600
+
+[[steps]]
+id = "gap_review"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.gap_review_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-gap-review.md"
+output_schema = "flow/source_knowledge/schemas/editorial-gap-review.json"
+output = "source-knowledge/state/editorial/howto/gap-review/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "gap-review"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "write_tasks"
+output = "source-knowledge/state/editorial/howto/write-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["write", "howto"]
+timeout_seconds = 600
+
+[[steps]]
+id = "write"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.write_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-write.md"
+output_schema = "flow/source_knowledge/schemas/editorial-write.json"
+output = "source-knowledge/state/editorial/howto/write/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "write"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "review_tasks"
+output = "source-knowledge/state/editorial/howto/review-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["review", "howto"]
+timeout_seconds = 600
+
+[[steps]]
+id = "review"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.review_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-review.md"
+output_schema = "flow/source_knowledge/schemas/editorial-review.json"
+output = "source-knowledge/state/editorial/howto/review/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "review"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "publish"
+output = "source-knowledge/state/editorial/howto/publish-result.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["publish", "howto"]
+timeout_seconds = 600
