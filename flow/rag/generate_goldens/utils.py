@@ -429,12 +429,14 @@ def _valid_answer(record):
 async def ask_agents(
     dataset, agents, *, goldens_file, output_dir, notebook_dir=None,
     timeout_seconds=600, fresh_responses=False, cache_epoch="", num_runs=1,
-    reuse_legacy_responses=True,
+    reuse_legacy_responses=True, offline=False,
 ):
     """Return records keyed by agent and (golden_id, run_id).
 
     Each missing or failed answer is attempted once per call. A completed
-    answer is never regenerated unless explicitly requested.
+    answer is never regenerated unless explicitly requested. Offline mode
+    only reads existing run checkpoints, even when fresh_responses is set.
+    It does not import unversioned legacy responses or write any checkpoints.
     """
     validate_agents(agents)
     if type(num_runs) is not int or num_runs < 1:
@@ -454,6 +456,12 @@ async def ask_agents(
                     key = (golden.additional_metadata["golden_id"], run_id)
                     path = directory / "responses" / f"{_golden_key(golden)}.json"
                     previous = _read_record(path)
+                    if offline:
+                        if _valid_answer(previous):
+                            responses[key] = previous
+                        elif previous and previous.get("status") == "error":
+                            failures[key] = previous
+                        continue
                     if not fresh_responses and _valid_answer(previous):
                         responses[key] = previous
                         continue
@@ -599,12 +607,16 @@ async def evaluate_agents(
     dataset, agents, all_responses, *, judge, judge_identity, goldens_file,
     output_dir, threshold=0.7, fresh_evaluation=False,
     tool_compare_arguments=False, cache_epoch="", judge_timeout_seconds=600,
+    offline=False,
 ):
     """Independently judge each run/metric; no global DeepEval cache.
 
     A metric is checkpointed immediately. Errors are retried on the next
     invocation; successful metrics are not recomputed. Sequential evaluation
     intentionally avoids shared gather deadlines and concurrent API bursts.
+    Offline mode only reads existing evaluations, including legacy metric
+    checkpoints, without instantiating metrics, calling the judge or writing.
+    Missing or invalid metrics are reported as pending in memory.
     """
     if not math.isfinite(judge_timeout_seconds) or judge_timeout_seconds <= 0:
         raise ValueError("judge_timeout_seconds must be finite and positive")
@@ -640,6 +652,14 @@ async def evaluate_agents(
                     from_legacy = previous is None and not path.exists()
                     if from_legacy:
                         previous = _read_record(legacy_path)
+                    if offline:
+                        if _valid_metric(previous):
+                            metrics[name] = previous
+                        elif previous and previous.get("status") == "error":
+                            metrics[name] = previous
+                        else:
+                            metrics[name] = {"status": "pending", "attempts": 0}
+                        continue
                     if not fresh_evaluation and _valid_metric(previous):
                         if from_legacy:
                             save_response(path, previous)
