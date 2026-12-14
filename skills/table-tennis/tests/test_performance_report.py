@@ -51,7 +51,8 @@ class PerformanceReportTest(unittest.TestCase):
             self.assertEqual(main(["--output", str(report), "assemble-report", "--tables-file",
                                    str(tables), "--interpretation-file", str(interpretation)]), 0)
             self.assertEqual(report.read_text(encoding="utf-8"),
-                result.rstrip()+"\n\n## Fachliche Interpretation\n\nExample conclusion.\n")
+                "> **AI-generated content** — includes AI-generated interpretation; statistics are computed deterministically.\n\n"
+                + result.rstrip()+"\n\n## Fachliche Interpretation\n\nExample conclusion.\n")
 
     def test_name_collisions_escaping_and_unidentified(self):
         comparison = team_compare([

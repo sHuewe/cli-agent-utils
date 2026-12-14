@@ -89,6 +89,10 @@ def test_publish_both_modes_and_protect_manual_edits(tmp_path,mode):
     assert (target/"manifest.json").is_file()
     assert p.run(tmp_path,"publish",mode)["status"]=="unchanged"
     assert (target/("index.md" if mode=="okf" else "documentation.md")).is_file()
+    if mode == "docs":
+        assert (target/"documentation.md").read_text(encoding="utf-8").startswith("> **AI-generated content**")
+    else:
+        assert all("AI-generated content" not in file.read_text(encoding="utf-8") for file in target.rglob("*.md"))
     write(tmp_path,f"source-knowledge/{mode}/manual.md","manual")
     with pytest.raises(ValueError,match="manually changed"):
         p.run(tmp_path,"publish",mode)
@@ -1068,7 +1072,10 @@ def test_global_outline_republish_without_phase_a(tmp_path):
     assert (tmp_path/p.STATE/"a.json").read_bytes()==inventory
     assert p.plan(tmp_path,"docs",k,t)==planned
     for view in ("functional","technical"):
-        assert "## Lifecycle" in (tmp_path/f"source-knowledge/docs/{view}-documentation.md").read_text()
+        text = (tmp_path/f"source-knowledge/docs/{view}-documentation.md").read_text(encoding="utf-8")
+        assert text.startswith("> **AI-generated content**")
+        assert "## Lifecycle" in text
+    assert (tmp_path/"source-knowledge/docs/index.md").read_text(encoding="utf-8").startswith("> **AI-generated content**")
 
 
 def test_global_outline_large_reduction_and_assignment_independence(tmp_path):
@@ -1146,3 +1153,25 @@ def test_outline_root_input_contract_and_override(tmp_path):
     assert g.config(tmp_path, {**g.DEFAULTS, "batch_size": 8})["batch_size"] == 8
     with pytest.raises(ValueError):
         g.config(tmp_path, {"batch_size": True})
+
+
+def test_publication_review_attribution_requires_matching_sidecar(tmp_path):
+    relative = "review.json"
+    path = tmp_path / relative
+    path.write_text('{"body":"review"}', encoding="utf-8")
+    assert p.review_model_identity(tmp_path, relative) is None
+    companion = tmp_path / (relative + ".ai-meta.json")
+    record = {
+        "schema": "cli-agent.ai-output.v1", "schema_version": 1,
+        "ai_generated": True, "content_sha256": p.digest(path.read_bytes()),
+        "model": "model<unsafe>", "provider": "openai",
+    }
+    companion.write_text(json.dumps(record), encoding="utf-8")
+    identity = p.review_model_identity(tmp_path, relative)
+    assert identity == ("model<unsafe>", "openai")
+    label = p.documentation_ai_label([identity, None]).decode("utf-8")
+    assert label.startswith("> **AI-generated content**")
+    assert "model%3Cunsafe%3E" in label and "<unsafe>" not in label
+    assert "Some section-review metadata is unavailable" in label
+    path.write_text('{"body":"changed"}', encoding="utf-8")
+    assert p.review_model_identity(tmp_path, relative) is None

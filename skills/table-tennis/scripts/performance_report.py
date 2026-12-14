@@ -161,4 +161,6 @@ def render_report(comparison):
 def assemble_report(tables, interpretation):
     if not tables.strip() or not interpretation.strip():
         raise ValueError("Both report components must be nonempty")
-    return tables.rstrip() + "\n\n## Fachliche Interpretation\n\n" + interpretation.strip() + "\n"
+    # The statistics are deterministic; the narrative is model-generated in the Flow.
+    label = "> **AI-generated content** — includes AI-generated interpretation; statistics are computed deterministically.\n\n"
+    return label + tables.rstrip() + "\n\n## Fachliche Interpretation\n\n" + interpretation.strip() + "\n"

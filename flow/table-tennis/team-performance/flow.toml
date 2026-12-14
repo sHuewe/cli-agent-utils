@@ -67,6 +67,8 @@ skills = ["table-tennis"]
 workspace_access = "none"
 output = "results/interpretation.md"
 overwrite_output = true
+ai_label = "inline"
+ai_label_position = "start"
 
 [steps.skill_resources]
 table-tennis = ["references/performance.md"]
