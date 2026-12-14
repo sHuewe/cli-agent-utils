@@ -1,0 +1,97 @@
+services:
+  audit-cert-init:
+    build:
+      context: ./audit-certs
+    image: cli-agent-audit-cert-init:local
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:mode=0700
+    volumes:
+      - audit-ca:/ca
+      - audit-server-tls:/server
+    restart: "no"
+
+  audit-collector:
+    image: ghcr.io/open-telemetry/opentelemetry-collector-releases/opentelemetry-collector:0.167.0
+    user: "10001:10001"
+    command: ["--config=/etc/otelcol/config.yaml"]
+    depends_on:
+      audit-cert-init:
+        condition: service_completed_successfully
+    volumes:
+      - ./collector-config.yaml:/etc/otelcol/config.yaml:ro
+      - audit-server-tls:/certs:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    restart: "no"
+
+  demo-mcp:
+    build:
+      context: ./demo-mcp
+    image: cli-agent-demo-mcp:local
+    init: true
+    # This service owns the project's shared network namespace.
+    # Publish only the socat UI port, never the loopback MCP port.
+    ports:
+      - "127.0.0.1:8765:8766"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8001), timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: "no"
+
+  cli-agent:
+    build:
+      context: .
+      args:
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc3}"
+    image: cli-agent-docker-demo:local
+    init: true
+    environment:
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in your environment or .env}"
+    # The existing HTTP policy permits only real loopback endpoints.
+    # Share demo-mcp's namespace, not the host network.
+    network_mode: "service:demo-mcp"
+    depends_on:
+      demo-mcp:
+        condition: service_healthy
+        restart: true
+      audit-cert-init:
+        condition: service_completed_successfully
+      audit-collector:
+        condition: service_started
+    volumes:
+      - audit-ca:/etc/cli-agent/certs:ro
+      - type: bind
+        source: "${WORKSPACE_DIR:-./workspace}"
+        target: /workspace
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./config.toml
+        target: /etc/cli-agent/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["--with-os-read"]
+    restart: "no"
+
+volumes:
+  audit-ca:
+  audit-server-tls:
