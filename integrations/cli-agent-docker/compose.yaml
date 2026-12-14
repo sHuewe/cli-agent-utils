@@ -4,6 +4,9 @@ services:
       context: ./audit-certs
     image: cli-agent-audit-cert-init:local
     network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:mode=0700
     volumes:
       - audit-ca:/ca
       - audit-server-tls:/server

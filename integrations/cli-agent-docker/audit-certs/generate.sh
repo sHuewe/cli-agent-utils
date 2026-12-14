@@ -8,9 +8,9 @@ key=/server/collector.key
 
 validate() {
     openssl verify -purpose sslserver -verify_hostname audit-collector \
-        -CAfile "$ca" "$cert"
-    cert_pub=$(openssl x509 -in "$cert" -pubkey -noout)
-    key_pub=$(openssl pkey -in "$key" -pubout)
+        -CAfile "$ca" "$cert" || return 1
+    cert_pub=$(openssl x509 -in "$cert" -pubkey -noout) || return 1
+    key_pub=$(openssl pkey -in "$key" -pubout) || return 1
     [ "$cert_pub" = "$key_pub" ]
 }
 
