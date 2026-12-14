@@ -14,6 +14,7 @@ RUN groupadd --gid 10001 agent \
 
 COPY --chown=0:0 admin_config.toml /etc/cli-agent/admin_config.toml
 COPY --chown=0:0 entrypoint.sh /usr/local/bin/start-cli-agent
+COPY --chown=0:0 wait-for-audit.py /usr/local/bin/wait-for-audit.py
 RUN chmod 0644 /etc/cli-agent/admin_config.toml \
     && chmod 0755 /usr/local/bin/start-cli-agent
 

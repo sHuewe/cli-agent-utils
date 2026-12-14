@@ -13,6 +13,11 @@ trap cleanup EXIT
 trap 'exit 143' TERM
 trap 'exit 130' INT
 
+# Give the collector time to start before the first audited MCP connection.
+# The probe verifies TLS and sends an empty OTLP request, not an audit event.
+# Unavailability is non-fatal: the actual exporter is best effort.
+python /usr/local/bin/wait-for-audit.py
+
 # Preserve the original Host and Origin by forwarding raw TCP, not HTTP.
 # The browser and the agent must use the same port (8765).
 # Do not pass the model credential to socat.

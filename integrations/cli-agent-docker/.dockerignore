@@ -2,3 +2,4 @@
 !Dockerfile
 !admin_config.toml
 !entrypoint.sh
+!wait-for-audit.py

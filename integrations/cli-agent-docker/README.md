@@ -5,6 +5,8 @@ network. No host networking, no Docker socket, no nested Docker and no sandbox.
 The agent still binds to 127.0.0.1:8765. A second container provides a small
 Streamable HTTP MCP server on 127.0.0.1:8001. Both containers share the
 MCP service's network namespace on the Compose bridge (not the host network).
+A separate OpenTelemetry Collector receives security audit records via HTTPS.
+A one-shot offline initialization service generates the demo TLS certificates.
 
 ```text
 Browser http://127.0.0.1:8765
@@ -12,6 +14,7 @@ Browser http://127.0.0.1:8765
   -> socat 0.0.0.0:8766 (raw TCP)
   -> cli-agent 127.0.0.1:8765
        -> Demo MCP http://127.0.0.1:8001/mcp
+       -> Audit Collector https://audit-collector:4318/v1/logs
 ```
 
 The `demo-mcp` service owns the shared network namespace and therefore
@@ -87,6 +90,67 @@ Check `docker compose logs -f demo-mcp` for MCP requests.
 If recreating the namespace-owning service, recreate both containers
 together (e.g. `docker compose down`, then `docker compose up --build`).
 
+## Remote security audit
+
+The official OpenTelemetry Collector (version pinned in Compose) accepts
+OTLP/HTTP JSON on its internal HTTPS endpoint at
+`https://audit-collector:4318/v1/logs`. Its debug exporter prints the
+received records, including the original compact audit JSON in the log
+body. No collector port is published. No tracing extra or OTEL environment
+variables are required; regular telemetry remains disabled.
+
+```sh
+docker compose logs -f audit-collector
+```
+
+Try an approved and a denied demo MCP tool call in the UI. Compare the
+collector output (scope `cli-agent.security-audit`, service `cli-agent`)
+with the local audit events in `docker compose logs cli-agent`. Look for
+connection, approval and tool execution outcomes, runtime ID and sequence
+number. These are metadata-only security events, not prompts or tool outputs.
+
+To test a collector outage while the agent is running:
+
+```sh
+docker compose stop audit-collector
+# Invoke a demo MCP tool in the UI; the agent should keep working.
+docker compose logs cli-agent
+docker compose start audit-collector
+# Invoke another tool to check that new events arrive.
+```
+
+The sender uses best-effort delivery: failed batches are not retried, and
+records may be lost. Local stderr output is independent. A startup probe
+sends an empty OTLP request over verified HTTPS before the agent launches;
+it warns and proceeds if the collector is unavailable. The probe is not an
+audit event and does not guarantee delivery.
+
+### Demo TLS
+
+`audit-cert-init` generates a dedicated CA and a server certificate with
+DNS SAN `audit-collector` (valid for 365 days). It runs without a network,
+writes the public CA into the `audit-ca` named volume and the collector
+certificate and private key into the separate `audit-server-tls` volume.
+The temporary CA signing key is not retained. The collector runs as a
+non-root user and its key is readable only by that identity; cli-agent
+mounts only the public CA read-only. No certificates or keys are committed.
+Existing valid material is reused on subsequent starts. Invalid, missing
+or expired material in a partially populated volume fails closed.
+To rotate the demo certificates, stop the entire stack and remove its named
+volumes (only demo TLS material in this Compose project):
+
+```sh
+docker compose down -v
+docker compose up --build
+```
+
+The mounted workspace is a host bind mount and is not removed by this command.
+Do not reuse the demo CA or certificates in production. This test collector
+has no client authentication or durable log storage; only attach trusted
+containers to the Compose network. Docker logs follow the local logging
+driver's retention policy. Production requires authenticated ingestion,
+restricted network access, retention and monitoring.
+
 ## Configuration
 
 - `config.toml`: OpenAI-compatible OpenRouter endpoint, model
@@ -96,7 +160,8 @@ together (e.g. `docker compose down`, then `docker compose up --build`).
   openrouter.ai for the model endpoint and the selected credential variable.
   The demo HTTP MCP is permitted via the loopback host allowlist; other
   MCP hosts and web access, sandbox and telemetry are disabled. Rebuild
-  after editing the admin policy.
+  after editing the admin policy. The remote audit exporter is enabled
+  with its existing dedicated `security_audit.remote.ca_file` option.
 - `WORKSPACE_DIR`: host directory mounted at /workspace.
 - `CLI_AGENT_REQUIREMENT`: optional build override. The current default pins
   the reviewed source commit of PR #353 (fixed UI port). Published 1.1.0rc1
@@ -115,4 +180,5 @@ change cli-agent's security model. The forwarder intentionally exposes a
 container-internal TCP listener, so the Docker network is part of the trust
 boundary. The two containers also share loopback access; this example is not
 an isolation boundary between mutually untrusted services. No Docker build,
-end-to-end MCP call or live OpenRouter request has been validated here.
+end-to-end MCP call, live OpenRouter request or real collector ingestion has
+been validated here.

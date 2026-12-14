@@ -17,7 +17,14 @@ enabled = false
 
 [security_audit]
 enabled = true
-revision = "docker-demo-v1"
+revision = "docker-demo-v2"
+
+[security_audit.remote]
+enabled = true
+protocol = "otlp-http"
+endpoint = "https://audit-collector:4318/v1/logs"
+timeout_seconds = 3
+ca_file = "/etc/cli-agent/certs/demo-ca.pem"
 
 [output]
 minimum_ai_label = "inline"
