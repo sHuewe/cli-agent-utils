@@ -1,4 +1,27 @@
 services:
+  demo-mcp:
+    build:
+      context: ./demo-mcp
+    image: cli-agent-demo-mcp:local
+    init: true
+    # This service owns the project's shared network namespace.
+    # Publish only the socat UI port, never the loopback MCP port.
+    ports:
+      - "127.0.0.1:8765:8766"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8001), timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    restart: "no"
+
   cli-agent:
     build:
       context: .
@@ -8,8 +31,13 @@ services:
     init: true
     environment:
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in your environment or .env}"
-    ports:
-      - "127.0.0.1:8765:8766"
+    # The existing HTTP policy permits only real loopback endpoints.
+    # Share demo-mcp's namespace, not the host network.
+    network_mode: "service:demo-mcp"
+    depends_on:
+      demo-mcp:
+        condition: service_healthy
+        restart: true
     volumes:
       - type: bind
         source: "${WORKSPACE_DIR:-./workspace}"

@@ -1,7 +1,7 @@
 # Baked into the image, separate from user/project configuration.
 [network]
 model_allowed_hosts = ["openrouter.ai"]
-mcp_allowed_hosts = []
+mcp_allowed_hosts = ["127.0.0.1"]
 web_allowed_hosts = []
 
 [[model.credentials]]
