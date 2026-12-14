@@ -56,7 +56,7 @@ services:
     build:
       context: .
       args:
-        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web] @ git+https://github.com/sHuewe/cli-agent.git@82803b742af424a70e98fa482b443e4dc781483c}"
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc3}"
     image: cli-agent-docker-demo:local
     init: true
     environment:

@@ -163,10 +163,13 @@ restricted network access, retention and monitoring.
   after editing the admin policy. The remote audit exporter is enabled
   with its existing dedicated `security_audit.remote.ca_file` option.
 - `WORKSPACE_DIR`: host directory mounted at /workspace.
-- `CLI_AGENT_REQUIREMENT`: optional build override. The current default pins
-  the reviewed source commit of PR #353 (fixed UI port). Published 1.1.0rc1
-  does not contain that flag. Once a later release includes it, set this to
-  `shuewe-cli-agent[web]==<version>` and rebuild.
+- `CLI_AGENT_REQUIREMENT`: optional build override for an explicitly pinned
+  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc3`, which
+  includes the fixed UI port and the host-scoped TLS trust feature. No Git
+  checkout or source installation is required. Remove any previous Git-based
+  override from your shell or `.env` before rebuilding. To select a later
+  published version, set `CLI_AGENT_REQUIREMENT=shuewe-cli-agent[web]==<version>`
+  and run `docker compose up --build`.
 
 The API key is injected at runtime, never passed to the image build. .env and
 workspace are excluded from Git and the build context. Treat .env, container

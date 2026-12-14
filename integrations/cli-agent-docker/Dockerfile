@@ -1,9 +1,9 @@
 FROM python:3.13-slim
 
-# Temporary source pin until a PyPI release contains --web-ui-port (PR #353).
-ARG CLI_AGENT_REQUIREMENT="shuewe-cli-agent[web] @ git+https://github.com/sHuewe/cli-agent.git@82803b742af424a70e98fa482b443e4dc781483c"
+# Install the published, explicitly pinned PyPI distribution.
+ARG CLI_AGENT_REQUIREMENT="shuewe-cli-agent[web]==1.1.0rc3"
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git socat ca-certificates \
+    && apt-get install -y --no-install-recommends socat ca-certificates \
     && python -m pip install --no-cache-dir "${CLI_AGENT_REQUIREMENT}" \
     && rm -rf /var/lib/apt/lists/*
 
