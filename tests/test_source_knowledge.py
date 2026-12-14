@@ -771,11 +771,13 @@ def test_structured_republication_preserves_single_layout_plan_and_reviews(tmp_p
         assert (tmp_path/path).read_bytes()==raw
     index=(target/"index.md").read_text(encoding="utf-8")
     assert "## Project overview" in index
-    assert index.startswith("# Software documentation\n\n## Project overview\n\n" + project_intro + "\n\n")
+    label = ("> **AI-generated content** — assembled from AI-generated source knowledge. "
+             "Section-review model metadata is unavailable.\n\n")
+    assert index.startswith(label + "# Software documentation\n\n## Project overview\n\n" + project_intro + "\n\n")
     f,d=planned["tasks"]
     for task,other in ((f,d),(d,f)):
         doc=(target/f"{task['view']}-documentation.md").read_text(encoding="utf-8")
-        assert doc.startswith("# " + p.VIEW_TITLES[task["view"]] + "\n\n" + project_intro + "\n\n## Overview\n")
+        assert doc.startswith(label + "# " + p.VIEW_TITLES[task["view"]] + "\n\n" + project_intro + "\n\n## Overview\n")
         assert doc.count(project_intro)==1
         assert doc.index(project_intro) < doc.index("## Contents")
         assert "## Contents" in doc
