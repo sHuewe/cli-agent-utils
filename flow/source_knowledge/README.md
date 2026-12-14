@@ -51,7 +51,13 @@ plans semantic chapters across extraction categories and a global reading order
 with a project overview. E reuses the outline and publishes Python-generated
 navigation and source references. LLMs have no workspace or tool access. Stable task keys
 bind prompts, schema, source content, module context and prior responses.
-No model writes Markdown, YAML, IDs or output paths.
+No model writes Markdown, YAML, IDs or output paths. The documentation
+publisher adds a visible AI-origin disclosure at the beginning of each
+published Markdown document (including its index). It records available
+hash-matching section-review model/provider identifiers, without claiming
+that these are all contributing models or that the metadata is authenticated.
+Legacy review checkpoints without metadata still receive a disclosure.
+This publication-only change does not alter OKF output or model task keys.
 
 ## Editorial documentation and How-to (recommended)
 
@@ -123,7 +129,7 @@ developer topics under `technical/<category>/`, with recursive navigation and
 relative cross-view links. Human-documentation Phase E now publishes up to
 two separate documents, `functional-documentation.md` and
 `technical-documentation.md`, linked from `index.md` with a project abstract.
-Only views with supported facts are emitted. Each standalone document begins
+Only views with supported facts are emitted. After the AI-origin disclosure, each standalone document begins
 with the same 3–5 sentence evidence-grounded project introduction as the
 index, explaining what the software does and its practical purpose. A separate
 view-specific overview follows, then a compact table of contents listing semantic chapters

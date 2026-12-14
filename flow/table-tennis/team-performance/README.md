@@ -136,4 +136,9 @@ requested report, not a duplicate statistical method. Requires Core support
 for explicit skill-resource preloading and text output from native skill
 scripts (cli-agent PR #336). The deterministic report command creates all
 numeric Markdown tables, and the final sandbox step appends the interpretation
-without rewriting them. No statistical trend test is added.
+without rewriting them. The interpretation uses `ai_label_position = "start"`
+(requires core support for label positioning), and the assembled report starts
+with a visible disclosure distinguishing AI-generated interpretation from
+computed statistics. The configured model remains in the interpretation's
+AI metadata; the deterministic assembly does not invent a model identity.
+No statistical trend test is added.

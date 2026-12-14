@@ -15,6 +15,7 @@ import stat
 import sys
 import tempfile
 import unicodedata
+from urllib.parse import quote
 
 # Reuse the hardened OKF v4 publication/Windows retry implementation.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "okf" / "v4"))
@@ -917,12 +918,53 @@ def demote_headings(body):
     return "\n".join(lines)
 
 
+def review_model_identity(workspace, relative_path):
+    """Use only hash-matching, bounded origin metadata; old checkpoints remain valid."""
+    try:
+        path = safe(workspace, relative_path)
+        companion = safe(workspace, relative_path + ".ai-meta.json")
+        if not companion.is_file() or companion.stat().st_size > 32768:
+            return None
+        record = json.loads(companion.read_text(encoding="utf-8"))
+        if (not isinstance(record, dict) or record.get("schema") != "cli-agent.ai-output.v1"
+                or record.get("schema_version") != 1 or record.get("ai_generated") is not True
+                or record.get("content_sha256") != digest(path.read_bytes())):
+            return None
+        model, provider = record.get("model"), record.get("provider")
+        if not all(isinstance(value, str) and value.strip() and len(value) <= 512
+                   and all(char.isprintable() for char in value) for value in (model, provider)):
+            return None
+        return model, provider
+    except (OSError, ValueError):
+        return None
+
+
+def documentation_ai_label(identities):
+    """Visible attribution for assembled multi-model reports, not a new model response."""
+    identities = tuple(identities)
+    known = sorted({identity for identity in identities if identity is not None})
+    line = "> **AI-generated content** — assembled from AI-generated source knowledge."
+    if known:
+        model_labels = [
+            f"`{quote(model, safe='-._~:/@+')}` (provider: `{quote(provider, safe='-._~:/@+')}`)"
+            for model, provider in known
+        ]
+        line += " Recorded section-review models: " + ", ".join(model_labels) + "."
+        if None in identities:
+            line += " Some section-review metadata is unavailable."
+    else:
+        line += " Section-review model metadata is unavailable."
+    return (line + "\n\n").encode("utf-8")
+
+
 def publish(workspace,mode,knowledge,topics,planned,*,structure=None):
     by_id={i["id"]:i for i in knowledge["items"]}
     reviewed=section_review_tasks(workspace,mode,planned)
     sections=[]
+    review_models=defaultdict(list)
     for task in reviewed["tasks"]:
-        result=load(workspace,f"{STATE}/{mode}/reviews/{task['key']}.json")
+        review_path=f"{STATE}/{mode}/reviews/{task['key']}.json"
+        result=load(workspace,review_path)
         body=validate_section(result,task,review=True)
         refs=source_refs([by_id[i] for i in task["item_ids"]])
         # Layout-only override: do not modify the canonical task or review key.
@@ -931,6 +973,8 @@ def publish(workspace,mode,knowledge,topics,planned,*,structure=None):
                 raise ValueError("Structured publication is only supported for docs.")
             task = {**task, "path": task["view"] + "-documentation.md"}
         sections.append((task,body,refs))
+        if mode == "docs":
+            review_models[task["path"]].append(review_model_identity(workspace, review_path))
     files={}
     by_topic=defaultdict(list)
     for task, _, _ in sections:
@@ -1020,6 +1064,11 @@ def publish(workspace,mode,knowledge,topics,planned,*,structure=None):
             files["index.md"]=("# Software documentation\n\n"+"\n".join(
                 f"- [{VIEW_TITLES[view]}]({view}-documentation.md)"
                 for view in VIEW_TITLES if view+"-documentation.md" in documents)+"\n").encode("utf-8")
+    if mode == "docs":
+        all_review_models = [identity for identities in review_models.values() for identity in identities]
+        for path, raw in list(files.items()):
+            if path.endswith(".md"):
+                files[path] = documentation_ai_label(review_models.get(path, all_review_models)) + raw
     manifest={"schema":"source.publication.v1","mode":mode,"plan":digest(planned),"files":{p:digest(raw) for p,raw in files.items()}}
     files["manifest.json"]=encoded(manifest)
     target=f"source-knowledge/{mode}"
