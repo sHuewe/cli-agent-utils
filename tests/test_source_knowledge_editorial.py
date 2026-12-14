@@ -75,3 +75,88 @@ def test_coverage_and_publication(tmp_path):
     (tmp_path / "source-knowledge/howto/manual.md").write_text("Manual")
     with pytest.raises(ValueError, match="manually changed"):
         e.publish(tmp_path, "howto", [row], {})
+
+
+def save(root, mode, stage, row, value):
+    path = root / e.BASE / mode / stage / (row["key"] + ".json")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(p.encoded(value))
+
+
+def test_howto_end_to_end_with_verified_gap(tmp_path):
+    from test_source_knowledge import ready
+    inventory, knowledge, topics = ready(tmp_path)
+    raw = {"articles": [{"title": "Lifecycle", "goal": "Start the application",
+                         "questions": ["Which function starts the application?"],
+                         "source_paths": ["src/a/main.py"]}], "gap_chunks": 1}
+    rows = e.run(tmp_path, "howto", "select", raw)["tasks"]
+    assert rows
+    for row in rows:
+        payload = row["context"]["payload"]
+        save(tmp_path, "howto", "select", row, {"assignments": [
+            {"item_id": i["id"], "target_id": payload["targets"][0]["id"], "priority": "supporting"}
+            for i in payload["items"]]})
+    gap = e.run(tmp_path, "howto", "gap", raw)["tasks"]
+    assert len(gap) == 1
+    assert gap[0]["scan"]["path"] == "src/a/main.py"
+    assert "def start()" in gap[0]["context"]["payload"]["chunk"]
+    claim = {"audience": "developer", "category": "interface", "topic": "Startup",
+             "statement": "The start function returns True.",
+             "evidence": [{"start_line": 1, "end_line": 2}]}
+    save(tmp_path, "howto", "gap", gap[0], {"items": [claim]})
+    review = e.run(tmp_path, "howto", "gap-review", raw)["tasks"][0]
+    with pytest.raises(ValueError, match="outside source chunk"):
+        e.validate("gap-review", {"items": [{**claim, "evidence": [{"start_line": 1, "end_line": 99}]}]}, review)
+    save(tmp_path, "howto", "gap-review", review, {"items": [claim]})
+    write = e.run(tmp_path, "howto", "write", raw)["tasks"][0]
+    payload = write["context"]["payload"]
+    assert len(payload["essential_ids"]) == 1
+    answer = {"body": "The start function returns True.", "summary": "Startup behavior.",
+              "used_item_ids": payload["essential_ids"],
+              "coverage": [{"question_id": "q1", "status": "answered", "reason": "Verified source.",
+                            "item_ids": payload["essential_ids"]}]}
+    save(tmp_path, "howto", "write", write, answer)
+    final = e.run(tmp_path, "howto", "review", raw)["tasks"][0]
+    save(tmp_path, "howto", "review", final, answer)
+    assert e.run(tmp_path, "howto", "publish", raw)["status"] == "ok"
+    assert "start function" in next((tmp_path / "source-knowledge/howto").glob("lifecycle-*.md")).read_text()
+    assert e.run(tmp_path, "howto", "publish", raw)["status"] == "unchanged"
+
+
+def test_documentation_question_driven_end_to_end(tmp_path, monkeypatch):
+    from test_source_knowledge import ready
+    ready(tmp_path)
+    overview = {"project": "Example lifecycle software.", "views": {"functional": "Lifecycle functions."},
+                "chapters": {"functional": [{"title": "Lifecycle", "description": "Startup and shutdown."}]}}
+    monkeypatch.setattr(e, "outline", lambda *args: overview)
+    raw = {"documentation_spec": {"allow_additional_chapters": False, "functional": {"chapters": [
+        {"title": "Lifecycle", "goal": "Explain lifecycle", "questions": ["How does it work?"]},
+        {"title": "Constraints", "goal": "Explain constraints", "questions": ["What are the limits?"]}]}}}
+    design = e.run(tmp_path, "docs", "design", raw)["tasks"][0]
+    save(tmp_path, "docs", "design", design,
+         {"chapters": design["context"]["payload"]["spec"]["chapters"]})
+    for row in e.run(tmp_path, "docs", "select", raw)["tasks"]:
+        payload = row["context"]["payload"]
+        save(tmp_path, "docs", "select", row, {"assignments": [
+            {"item_id": i["id"], "target_id": payload["targets"][0]["id"], "priority": "essential"}
+            for i in payload["items"]]})
+    writes = e.run(tmp_path, "docs", "write", raw)["tasks"]
+    assert len(writes) == 2
+    for row in writes:
+        payload = row["context"]["payload"]
+        ids = payload["essential_ids"]
+        assert len(payload["neighbors"]) == 1
+        answer = {"body": "Lifecycle behavior is verified." if ids else "No supported constraints are known.",
+                  "summary": "Lifecycle behavior." if ids else "Constraints not evidenced.",
+                  "used_item_ids": ids,
+                  "coverage": [{"question_id": "q1", "status": "answered" if ids else "missing_evidence",
+                                "reason": "Verified source." if ids else "No assigned evidence.", "item_ids": ids}]}
+        save(tmp_path, "docs", "write", row, answer)
+    for row in e.run(tmp_path, "docs", "review", raw)["tasks"]:
+        assert len(row["context"]["payload"]["other_drafts"]) == 1
+        save(tmp_path, "docs", "review", row, row["context"]["payload"]["draft"])
+    assert e.run(tmp_path, "docs", "publish", raw)["status"] == "ok"
+    report = json.loads((tmp_path / "source-knowledge/docs/coverage.json").read_text())
+    assert [s["questions"][0]["status"] for s in report["sections"]] == ["answered", "missing_evidence"]
+    document = (tmp_path / "source-knowledge/docs/functional-documentation.md").read_text()
+    assert document.index("## Lifecycle") < document.index("## Constraints")

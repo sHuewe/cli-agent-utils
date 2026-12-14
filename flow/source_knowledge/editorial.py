@@ -251,7 +251,8 @@ def targets(workspace, mode, knowledge, topics, cfg, language):
     result = []
     for row in design_tasks(workspace, knowledge, topics, cfg, language):
         for n, chapter in enumerate(checkpoint(workspace, mode, "design", row)["chapters"]):
-            result.append(target(mode, row["context"]["payload"]["view"], chapter, n))
+            result.append(target(mode, row["context"]["payload"]["view"],
+                                 {**chapter, "audience": cfg["documentation_spec"]["audience"]}, n))
     return result
 
 
@@ -265,7 +266,7 @@ def selection_tasks(mode, knowledge, catalog, cfg, language):
     for view, candidates, items in groups:
         if not candidates:
             continue
-        compact = [{k: t[k] for k in ("id", "title", "goal", "questions")} for t in candidates]
+        compact = [{k: t[k] for k in ("id", "title", "goal", "questions", "audience") if k in t} for t in candidates]
         for rows in batch(items, cfg["selection_batch_size"]):
             payload = {"language": language, "view": view, "detail_level": cfg["detail_level"],
                        "targets": compact, "items": [{k: i[k] for k in ("id", "statement", "topic", "category", "audience")} for i in rows]}
@@ -321,17 +322,20 @@ def gap_tasks(workspace, inventory, catalog, selected, cfg, language):
         evidence = [e for level, item in selected[t["id"]]
                     if level in ("essential", "supporting") for e in item["evidence"]]
         paths = {e["path"] for e in evidence}
-        terms = tokens(" ".join([t["title"], t["goal"], *(q["text"] for q in t["questions"])]))
+        terms = tokens(" ".join([t["title"], t["goal"], *(q["text"] for q in t["questions"])])) - {
+            "the", "and", "how", "what", "with", "for", "from", "this", "that", "which",
+            "der", "die", "das", "den", "dem", "des", "ein", "eine", "einer", "und", "oder",
+            "wie", "welche", "welcher", "wird", "werden", "kann", "sind", "ist", "mit", "für"}
         ranked = []
         for scan in inventory["tasks"]:
             explicit = any(fnmatch.fnmatchcase(scan["path"], pattern) for pattern in t["source_paths"])
-            if not explicit and scan["path"] not in paths:
-                continue
             raw = p.safe(workspace, scan["chunk"]).read_text(encoding="utf-8")
             overlap = sum(e["path"] == scan["path"] and e["start_line"] <= scan["end"] and e["end_line"] >= scan["start"] for e in evidence)
-            match = len(terms & tokens(raw))
-            ranked.append((not explicit, -match, -overlap, scan["key"], scan, raw))
-        for _, _, _, _, scan, raw in sorted(ranked)[:cfg["gap_chunks"]]:
+            match = len(terms & tokens(scan["path"] + " " + raw))
+            if not explicit and scan["path"] not in paths and match < 2:
+                continue
+            ranked.append((not explicit, not bool(overlap), -match, -overlap, scan["key"], scan, raw))
+        for _, _, _, _, _, scan, raw in sorted(ranked)[:cfg["gap_chunks"]]:
             payload = {"language": language, "target": t, "chunk": raw,
                        "path": scan["path"], "start": scan["start"], "end": scan["end"],
                        "known_facts": [i["statement"] for level, i in selected[t["id"]][:10]
@@ -354,8 +358,15 @@ def add_gaps(workspace, inventory, catalog, selected, cfg, language):
         result = checkpoint(workspace, "howto", "gap-review", row)
         for item in p.item_rows(result, row["scan"]):
             rows = selected[row["target_id"]]
-            if not any(i["id"] == item["id"] for _, i in rows):
-                rows.append(("supporting", item))
+            # Gap facts are extracted specifically to make the article actionable.
+            # Preserve them even at short detail, rather than relegating them to reference details.
+            match = next((n for n, (_, i) in enumerate(rows) if i["id"] == item["id"]), None)
+            if match is None:
+                rows.append(("essential", item))
+            else:
+                _, prior = rows[match]
+                spans = {p.encoded(x): x for x in prior["evidence"] + item["evidence"]}
+                rows[match] = ("essential", {**prior, "evidence": [spans[k] for k in sorted(spans)]})
 
 
 def write_tasks(workspace, mode, inventory, knowledge, topics, catalog, cfg, language):
@@ -389,7 +400,7 @@ def review_tasks(workspace, mode, writes):
     return result
 
 
-def publish(workspace, mode, reviews, overview):
+def publish(workspace, mode, reviews, overview, *, unassigned=None):
     files, report = {}, []
     documents = defaultdict(list)
     for row in reviews:
@@ -430,7 +441,8 @@ def publish(workspace, mode, reviews, overview):
         index.extend(f"- [{p.label(t['title'])}]({path})" for t, path in documents["howto"])
     index.extend(["", "[Coverage report](coverage.json)", ""])
     files["index.md"] = "\n".join(index).encode("utf-8")
-    files["coverage.json"] = p.encoded({"schema": "source.editorial.coverage.v1", "sections": report})
+    files["coverage.json"] = p.encoded({"schema": "source.editorial.coverage.v1", "sections": report,
+                                          "unassigned": unassigned or []})
     manifest = {"schema": "source.publication.v1", "mode": mode,
                 "plan": p.digest(reviews), "files": {name: p.digest(raw) for name, raw in files.items()}}
     files["manifest.json"] = p.encoded(manifest)
@@ -480,7 +492,15 @@ def run(workspace, mode, action, raw):
         return {"tasks": reviews}
     if action == "publish":
         overview = outline(workspace, knowledge, topics, cfg) if mode == "docs" else {}
-        return publish(workspace, mode, reviews, overview)
+        unassigned = []
+        for row in selection_tasks(mode, knowledge, catalog, cfg, language):
+            payload = row["context"]["payload"]
+            for x in checkpoint(workspace, mode, "select", row)["assignments"]:
+                if x["target_id"] is None:
+                    unassigned.append({"item_id": x["item_id"], "view": payload["view"],
+                                       "candidate_targets": [t["id"] for t in payload["targets"]],
+                                       "reason": "irrelevant"})
+        return publish(workspace, mode, reviews, overview, unassigned=unassigned)
     raise ValueError("Unknown editorial action.")
 
 

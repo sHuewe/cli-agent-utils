@@ -652,6 +652,14 @@ def test_all_model_preparation_steps_inline_the_context():
                 continue
             producer=steps[step["foreach"].split(".")[1]]
             args=producer["python_script"]["args"]
+            if producer["python_script"]["path"].endswith("/editorial.py"):
+                # Editorial tasks contain their payload directly, rather than
+                # loading immutable payload references through pipeline.py.
+                import editorial
+                assert args[0] in editorial.STAGES
+                assert args[1] in ("docs", "howto")
+                assert step["vars"]["task"] == "${item}"
+                continue
             assert args[0] in p.INLINE_CONTEXT_FIELDS
             assert "--inline-context" in args
 
