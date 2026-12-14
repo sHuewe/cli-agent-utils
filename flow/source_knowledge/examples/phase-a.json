@@ -1,0 +1,11 @@
+{
+  "source_roots": [
+    "src"
+  ],
+  "source_files": [
+    "README.md"
+  ],
+  "language": "de",
+  "max_chunk_chars": 8000,
+  "max_chunk_lines": 150
+}

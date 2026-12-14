@@ -1,0 +1,33 @@
+{
+  "detail_level": "medium",
+  "max_facts": 48,
+  "documentation_spec": {
+    "audience": "Anwender, Integratoren und Softwareentwickler",
+    "allow_additional_chapters": true,
+    "functional": {
+      "questions": [
+        "Welche Voraussetzungen müssen für den Betrieb erfüllt sein?"
+      ]
+    },
+    "technical": {
+      "chapters": [
+        {
+          "title": "Systemarchitektur",
+          "goal": "Komponenten, Verantwortlichkeiten und Kommunikation erklären",
+          "questions": [
+            "Aus welchen Komponenten besteht das System?",
+            "Wie kommunizieren die Komponenten?"
+          ]
+        },
+        {
+          "title": "Konfiguration und Erweiterbarkeit",
+          "goal": "Konfigurationsmodell und Erweiterungspunkte erklären",
+          "questions": [
+            "Wie wird die Software konfiguriert?",
+            "Welche Erweiterungspunkte sind vorgesehen?"
+          ]
+        }
+      ]
+    }
+  }
+}

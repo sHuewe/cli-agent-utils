@@ -123,6 +123,8 @@ def test_system_prompt_roles_are_scoped_to_model_steps():
         "phase-c.toml": {"group": "topics"},
         "okf/phase-e.toml": {"write": "write-okf", "review": "review-okf"},
         "documentation/phase-e.toml": {"write": "write-docs", "review": "review-docs"},
+        "documentation/run.toml": {name: "editorial" for name in ("design","select","write","review")},
+        "howto/run.toml": {name: "editorial" for name in ("select","gap","gap_review","write","review")},
         "documentation/outline.toml": {name: "structure-docs" for name in
             ("summary","reduce_1","reduce_2","design","assign","describe","abstract")},
     }
@@ -650,6 +652,14 @@ def test_all_model_preparation_steps_inline_the_context():
                 continue
             producer=steps[step["foreach"].split(".")[1]]
             args=producer["python_script"]["args"]
+            if producer["python_script"]["path"].endswith("/editorial.py"):
+                # Editorial tasks contain their payload directly, rather than
+                # loading immutable payload references through pipeline.py.
+                import editorial
+                assert args[0] in editorial.STAGES
+                assert args[1] in ("docs", "howto")
+                assert step["vars"]["task"] == "${item}"
+                continue
             assert args[0] in p.INLINE_CONTEXT_FIELDS
             assert "--inline-context" in args
 

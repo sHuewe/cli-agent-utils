@@ -1,0 +1,6 @@
+{
+  "batch_size": 12,
+  "evidence_samples": 1,
+  "evidence_chars": 120,
+  "max_chapters": 12
+}

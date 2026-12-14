@@ -1,0 +1,164 @@
+version = 1
+system_prompt_file = "flow/source_knowledge/system/base.md"
+system_prompt_mode = "replace"
+exclude_paths = ["flow"]
+result = "steps.publish.output"
+inputs = ["documentation_spec","detail_level","max_facts","selection_batch_size","batch_size","evidence_samples","evidence_chars","max_chapters"]
+
+[input_defaults]
+documentation_spec = {}
+detail_level = "medium"
+max_facts = 48
+selection_batch_size = 12
+batch_size = 12
+evidence_samples = 1
+evidence_chars = 120
+max_chapters = 12
+
+[retry]
+max_attempts = 3
+initial_delay_seconds = 1
+backoff_multiplier = 2
+max_delay_seconds = 10
+
+[[steps]]
+id = "project_outline"
+flow = "flow/source_knowledge/documentation/phase-d.toml"
+[steps.input]
+batch_size = "${input.batch_size}"
+evidence_samples = "${input.evidence_samples}"
+evidence_chars = "${input.evidence_chars}"
+max_chapters = "${input.max_chapters}"
+
+[[steps]]
+id = "design_tasks"
+output = "source-knowledge/state/editorial/docs/design-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["design", "docs"]
+timeout_seconds = 600
+
+[[steps]]
+id = "design"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.design_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-design.md"
+output_schema = "flow/source_knowledge/schemas/editorial-design.json"
+output = "source-knowledge/state/editorial/docs/design/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "design"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "select_tasks"
+output = "source-knowledge/state/editorial/docs/select-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["select", "docs"]
+timeout_seconds = 600
+
+[[steps]]
+id = "select"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.select_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-select.md"
+output_schema = "flow/source_knowledge/schemas/editorial-select.json"
+output = "source-knowledge/state/editorial/docs/select/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "select"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "write_tasks"
+output = "source-knowledge/state/editorial/docs/write-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["write", "docs"]
+timeout_seconds = 600
+
+[[steps]]
+id = "write"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.write_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-write.md"
+output_schema = "flow/source_knowledge/schemas/editorial-write.json"
+output = "source-knowledge/state/editorial/docs/write/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "write"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "review_tasks"
+output = "source-knowledge/state/editorial/docs/review-tasks.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["review", "docs"]
+timeout_seconds = 600
+
+[[steps]]
+id = "review"
+system_prompt_file = "flow/source_knowledge/system/editorial.md"
+system_prompt_mode = "append"
+foreach = "steps.review_tasks.output.tasks"
+iteration_id = "${item.key}"
+prompt_file = "flow/source_knowledge/prompts/editorial-review.md"
+output_schema = "flow/source_knowledge/schemas/editorial-review.json"
+output = "source-knowledge/state/editorial/docs/review/${iteration.id}.json"
+overwrite_output = false
+workspace_access = "none"
+response_format = "json"
+[steps.output_validator]
+path = "flow/source_knowledge/editorial.py"
+args = ["validate", "review"]
+retries = 2
+timeout_seconds = 30
+[steps.tool_policy]
+allowed_tools = []
+[steps.vars]
+task = "${item}"
+
+[[steps]]
+id = "publish"
+output = "source-knowledge/state/editorial/docs/publish-result.json"
+overwrite_output = true
+[steps.python_script]
+path = "flow/source_knowledge/editorial.py"
+args = ["publish", "docs"]
+timeout_seconds = 600

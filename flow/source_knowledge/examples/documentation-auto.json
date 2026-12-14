@@ -1,0 +1,5 @@
+{
+  "detail_level": "medium",
+  "max_facts": 48,
+  "selection_batch_size": 12
+}

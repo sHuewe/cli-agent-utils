@@ -1,0 +1,3 @@
+# Example inputs
+
+Copy or adapt these JSON root-input files outside the analyzed source scope. Use an absolute path with --input-file. Phase A selects the actual project paths; remove README.md if it is absent. Empty input files document phases without configurable inputs (the flag can be omitted). The editorial documentation flow accepts either documentation-auto.json or documentation-guided.json. The How-to flow accepts howto.json; article source_paths are optional glob hints within the existing inventory, not permission to read additional files. legacy-documentation-outline.json is shared by the old D/E/republish/outline entry points.

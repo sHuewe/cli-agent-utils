@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "assignments": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "item_id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "target_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "enum": [
+              "essential",
+              "supporting",
+              "reference",
+              "redundant",
+              "irrelevant"
+            ]
+          }
+        },
+        "required": [
+          "item_id",
+          "target_id",
+          "priority"
+        ],
+        "additionalProperties": false
+      },
+      "maxItems": 24
+    }
+  },
+  "required": [
+    "assignments"
+  ],
+  "additionalProperties": false
+}
