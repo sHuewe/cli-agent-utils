@@ -1,0 +1,30 @@
+services:
+  cli-agent:
+    build:
+      context: .
+      args:
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web] @ git+https://github.com/sHuewe/cli-agent.git@82803b742af424a70e98fa482b443e4dc781483c}"
+    image: cli-agent-docker-demo:local
+    init: true
+    environment:
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in your environment or .env}"
+    ports:
+      - "127.0.0.1:8765:8766"
+    volumes:
+      - type: bind
+        source: "${WORKSPACE_DIR:-./workspace}"
+        target: /workspace
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./config.toml
+        target: /etc/cli-agent/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["--with-os-read"]
+    restart: "no"

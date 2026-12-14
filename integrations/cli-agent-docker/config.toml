@@ -1,0 +1,15 @@
+dump_llm_context = false
+
+[model]
+provider = "openai"
+model = "openai/gpt-oss-120b"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+timeout = 120
+
+[logging]
+enabled = false
+log_prompts = false
+log_tool_calls = false
+log_model_messages = false
+log_tool_results = false

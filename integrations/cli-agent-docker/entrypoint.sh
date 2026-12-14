@@ -1,0 +1,27 @@
+#!/bin/bash
+set -euo pipefail
+
+agent_pid=
+forwarder_pid=
+cleanup() {
+    if [[ -n "$agent_pid" ]]; then kill "$agent_pid" 2>/dev/null || true; fi
+    if [[ -n "$forwarder_pid" ]]; then kill "$forwarder_pid" 2>/dev/null || true; fi
+    if [[ -n "$agent_pid" ]]; then wait "$agent_pid" 2>/dev/null || true; fi
+    if [[ -n "$forwarder_pid" ]]; then wait "$forwarder_pid" 2>/dev/null || true; fi
+}
+trap cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+# Preserve the original Host and Origin by forwarding raw TCP, not HTTP.
+# The browser and the agent must use the same port (8765).
+# Do not pass the model credential to socat.
+env -u OPENROUTER_API_KEY socat TCP-LISTEN:8766,bind=0.0.0.0,reuseaddr,fork TCP:127.0.0.1:8765 &
+forwarder_pid=$!
+
+cli-agent --config /etc/cli-agent/config.toml --workspace /workspace \
+    --with-web-ui --web-ui-port 8765 "$@" &
+agent_pid=$!
+
+# Stop the container if either essential process exits.
+wait -n "$agent_pid" "$forwarder_pid"
