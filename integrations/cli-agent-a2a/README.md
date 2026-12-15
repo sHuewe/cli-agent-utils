@@ -1,5 +1,7 @@
 # Native cli-agent → cli-agent A2A demo
 
+For a three-agent local Docker Compose deployment with HTTPS, separate specialist workspaces and a native Web UI, see [compose-demo](compose-demo/README.md).
+
 Use two cli-agent instances, one general caller and one AuthManager knowledge
 specialist. The caller's model invokes `a2a__authmanager__ask` directly; no MCP
 proxy or Google ADK is required. The server independently handles knowledge and

@@ -1,0 +1,10 @@
+[agent]
+name = "Trail Equipment Catalog"
+description = "Specialist for the fictional Northtrail product catalog: product IDs, prices, capacity, weight and features."
+
+[[skills]]
+id = "product-catalog"
+name = "Product catalog"
+description = "Find and compare products using the authoritative local catalog, including recommendations based on technical requirements and budget."
+tags = ["products", "prices", "specifications"]
+examples = ["Which daypack has at least 25 liters of capacity and costs less than 100 EUR?"]

@@ -1,0 +1,109 @@
+name: cli-agent-a2a-demo
+
+x-agent: &agent
+  build:
+    context: .
+    target: agent
+    args:
+      CORE_REF: "${CORE_REF:-df14e1565950acb0f7821f2e447d14fb6cc5789a}"
+  image: cli-agent-a2a-demo:local
+  init: true
+  environment:
+    OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env or your shell}"
+    MODEL_NAME: "${MODEL_NAME:-openai/gpt-oss-120b}"
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  tmpfs:
+    - /tmp:mode=1777
+    - /home/agent:uid=10001,gid=10001,mode=0700
+
+services:
+  cert-init:
+    build:
+      context: .
+      target: cert-init
+    image: cli-agent-a2a-certs:local
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:mode=0700
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - caller-credentials:/caller
+      - catalog-tls:/catalog
+      - support-tls:/support
+
+  catalog-agent:
+    <<: *agent
+    command: ["catalog"]
+    networks: [catalog-net]
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
+    volumes:
+      - catalog-tls:/run/a2a:ro
+      - ./admin-specialist.toml:/etc/cli-agent/admin_config.toml:ro
+      - ./cards/catalog.toml:/etc/cli-agent/card.toml:ro
+      - ./workspaces/catalog:/workspace:ro
+    healthcheck:
+      test: ["CMD", "python", "/opt/demo/healthcheck.py", "catalog-agent"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  support-agent:
+    <<: *agent
+    command: ["support"]
+    networks: [support-net]
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
+    volumes:
+      - support-tls:/run/a2a:ro
+      - ./admin-specialist.toml:/etc/cli-agent/admin_config.toml:ro
+      - ./cards/support.toml:/etc/cli-agent/card.toml:ro
+      - ./workspaces/support:/workspace:ro
+    healthcheck:
+      test: ["CMD", "python", "/opt/demo/healthcheck.py", "support-agent"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  orchestrator:
+    <<: *agent
+    command: ["orchestrator"]
+    networks: [catalog-net, support-net]
+    ports:
+      - "127.0.0.1:8765:8766"
+    depends_on:
+      catalog-agent:
+        condition: service_healthy
+        restart: true
+      support-agent:
+        condition: service_healthy
+        restart: true
+      cert-init:
+        condition: service_completed_successfully
+    volumes:
+      - caller-credentials:/run/a2a:ro
+      - ./admin-caller.toml:/etc/cli-agent/admin_config.toml:ro
+      - ./workspaces/orchestrator:/workspace:ro
+    healthcheck:
+      test: ["CMD", "python", "/opt/demo/healthcheck.py", "orchestrator"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+networks:
+  catalog-net:
+    driver: bridge
+  support-net:
+    driver: bridge
+
+volumes:
+  caller-credentials:
+  catalog-tls:
+  support-tls:

@@ -1,0 +1,9 @@
+**
+!Dockerfile
+!generate-certs.sh
+!start.sh
+!render-config.py
+!healthcheck.py
+!check-transport.py
+!caller.toml
+!specialist.toml

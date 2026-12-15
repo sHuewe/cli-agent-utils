@@ -73,3 +73,5 @@ See [architecture, packaging and migration](docs/architecture.md), the [Compose 
 - [Google ADK A2A interoperability demo](integrations/google-adk-a2a/README.md): native remote-agent smoke test and general chat UI using cli-agent as a knowledge specialist.
 
 - [Native cli-agent A2A interoperability demo](integrations/cli-agent-a2a/README.md): two cli-agent instances with native delegation and a trace-verified SDK smoke test.
+
+- [Three-agent A2A Compose demo](integrations/cli-agent-a2a/compose-demo/README.md): native Web UI with two TLS-authenticated knowledge specialists on separate bridge networks.
