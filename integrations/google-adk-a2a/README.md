@@ -19,36 +19,36 @@ Use an existing working cli-agent model config. See
 [server docs](https://github.com/sHuewe/cli-agent/blob/feature/a2a-server-v1/docs/a2a-server.md).
 Do not reuse the ADK environment for this installation.
 
-For local testing generate a dedicated token and a short-lived self-signed
-certificate with an IP SAN. The following shell commands use OpenSSL and a
-POSIX shell; on Windows use Git Bash/WSL or equivalent PowerShell commands.
-Run from this integration directory, using absolute paths. Keep secrets
-outside the served workspace and outside any knowledge/context directories.
+For local testing, use the explicit loopback-only HTTP mode. Generate a
+dedicated bearer token outside the served workspace and knowledge/context
+directories. Run from this integration directory (PowerShell):
 
-```sh
-mkdir -p .private
-chmod 700 .private
-python -c "import secrets; print(secrets.token_hex(32))" > .private/token.txt
-openssl req -x509 -newkey rsa:2048 -nodes -days 7 \
-  -keyout .private/server.key -out .private/server.crt \
-  -subj "/CN=127.0.0.1" -addext "subjectAltName=IP:127.0.0.1"
-chmod 600 .private/token.txt .private/server.key
+```powershell
+New-Item -ItemType Directory -Force .private
+python -c "import secrets; from pathlib import Path; Path('.private/token.txt').write_text(secrets.token_hex(32), encoding='utf-8')"
 ```
 
 With the server environment activated (replace the config path):
 
-```sh
-cli-agent-a2a-server \
-  --config /absolute/path/to/cli-agent-config.toml \
-  --card "$PWD/agent-card.toml" \
-  --workspace "$PWD/fixture" \
-  --with-os-read --add-file-context README.md \
-  --host 127.0.0.1 --port 8443 \
-  --public-url https://127.0.0.1:8443/a2a \
-  --tls-cert "$PWD/.private/server.crt" \
-  --tls-key "$PWD/.private/server.key" \
-  --token-file "$PWD/.private/token.txt"
+```powershell
+cli-agent-a2a-server `
+  --config "C:\path\to\cli-agent-config.toml" `
+  --card agent-card.toml `
+  --workspace fixture `
+  --with-os-read --add-file-context README.md `
+  --host 127.0.0.1 --port 8443 `
+  --allow-insecure-localhost `
+  --token-file .private/token.txt
 ```
+
+No certificate is required for this mode. HTTP is restricted to the literal
+loopback IP and is not encrypted. Never expose this listener through a tunnel
+or proxy. Keep the token private and protect it with OS permissions.
+
+For HTTPS instead, omit `--allow-insecure-localhost`, provide
+`--tls-cert` and `--tls-key` and configure the client with an HTTPS origin and
+a trusted CA or server certificate (see server docs). Network endpoints require
+HTTPS. The bearer token is required in both modes.
 
 Use a dedicated config without unrelated knowledge/MCP/skills for the fixture.
 For real AuthManager questions change the workspace and config to your actual
@@ -61,20 +61,22 @@ The sample card is descriptive only and does not grant capabilities.
 
 In a second terminal, from `integrations/google-adk-a2a`:
 
-```sh
+```powershell
 python -m venv .venv
-source .venv/bin/activate
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-export A2A_ORIGIN=https://127.0.0.1:8443
-export A2A_CA_FILE="$PWD/.private/server.crt"
-export A2A_TOKEN_FILE="$PWD/.private/token.txt"
+$env:A2A_ORIGIN = "http://127.0.0.1:8443"
+$env:A2A_TOKEN_FILE = (Resolve-Path .private/token.txt).Path
 ```
 
-On Windows PowerShell use `.venv\Scripts\Activate.ps1` and
-`$env:A2A_CA_FILE = (Resolve-Path .private/server.crt).Path` (similarly
-for the other variables). The TLS certificate is explicitly trusted, not
-bypassed. The HTTP client rejects redirects, ignores proxy env variables and
-only sends credentials to the configured endpoint.
+On POSIX use `source .venv/bin/activate` and
+`export A2A_ORIGIN=http://127.0.0.1:8443`,
+`export A2A_TOKEN_FILE="$PWD/.private/token.txt"`.
+For HTTPS set `A2A_ORIGIN` to the HTTPS origin and, for a private CA or
+self-signed certificate, `A2A_CA_FILE` to the trusted certificate path.
+Certificate verification is never disabled. The HTTP client rejects redirects,
+ignores proxy env variables and only sends credentials to the configured endpoint.
+Cleartext origins other than the literal loopback addresses are rejected.
 
 ## 3. Direct interoperability smoke test
 
@@ -83,7 +85,7 @@ python smoke.py "What is the deployment identifier of this AuthManager fixture?"
 ```
 
 The expected value is intentionally not present in the question. This checks
-card discovery, TLS, bearer auth, A2A SDK request/response conversion and
+card discovery, transport, bearer auth, A2A SDK request/response conversion and
 remote answer delivery. The optional expected substring additionally checks
 the fixture's knowledge; it is not a full semantic benchmark. A protocol
 failure or absent expected text produces a nonzero exit status.

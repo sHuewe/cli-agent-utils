@@ -9,10 +9,11 @@ from google.adk.agents.remote_a2a_agent import RemoteA2aAgent
 
 
 def make_client() -> tuple[httpx.AsyncClient, str]:
-    origin = os.environ.get("A2A_ORIGIN", "https://127.0.0.1:8443").rstrip("/")
+    origin = os.environ.get("A2A_ORIGIN", "http://127.0.0.1:8443").rstrip("/")
     parsed = urlsplit(origin)
     if (
-        parsed.scheme != "https"
+        parsed.scheme not in {"http", "https"}
+        or (parsed.scheme == "http" and parsed.hostname not in {"127.0.0.1", "::1"})
         or not parsed.hostname
         or parsed.username is not None
         or parsed.password is not None
@@ -20,13 +21,14 @@ def make_client() -> tuple[httpx.AsyncClient, str]:
         or parsed.query
         or parsed.fragment
     ):
-        raise ValueError("A2A_ORIGIN must be an HTTPS origin without a path.")
+        raise ValueError("A2A_ORIGIN must be an HTTPS origin or an HTTP literal loopback origin without a path.")
     card_url = origin + "/.well-known/agent-card.json"
     endpoint = httpx.URL(origin + "/a2a")
     token = Path(os.environ["A2A_TOKEN_FILE"]).read_text(encoding="utf-8").strip()
     if not token:
         raise ValueError("Empty A2A token file.")
-    tls = ssl.create_default_context(cafile=os.environ.get("A2A_CA_FILE"))
+    tls = (ssl.create_default_context(cafile=os.environ.get("A2A_CA_FILE"))
+           if parsed.scheme == "https" else True)
 
     async def restrict_request(request: httpx.Request) -> None:
         # Even if the discovered card advertises a different destination, never
