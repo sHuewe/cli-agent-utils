@@ -1,0 +1,41 @@
+from pathlib import Path
+import runpy
+import tomllib
+
+import pytest
+
+DEMO = Path(__file__).resolve().parents[1] / "integrations/cli-agent-docker"
+render = runpy.run_path(str(DEMO / "render-config.py"))["render_config"]
+
+
+def test_model_environment_values_render_into_config():
+    template = (DEMO / "config.toml").read_text(encoding="utf-8")
+    config = tomllib.loads(render(template, "provider/custom-model", "https://example.org/v1"))
+    assert config["model"]["model"] == "provider/custom-model"
+    assert config["model"]["base_url"] == "https://example.org/v1"
+    assert config["model"]["api_key_env"] == "OPENROUTER_API_KEY"
+    assert config["mcp_servers"][0]["url"] == "http://127.0.0.1:8001/mcp"
+
+
+def test_model_environment_values_are_not_reinterpreted_as_toml():
+    template = (DEMO / "config.toml").read_text(encoding="utf-8")
+    name = 'model" # comment \\ literal ${MODEL_URL}'
+    config = tomllib.loads(render(template, name, "https://openrouter.ai/api/v1"))
+    assert config["model"]["model"] == name
+
+
+@pytest.mark.parametrize("name,url", [
+    ("", "https://example.org/v1"),
+    ("model", ""),
+    ("model\n[network]", "https://example.org/v1"),
+])
+def test_invalid_environment_values_are_rejected(name, url):
+    template = (DEMO / "config.toml").read_text(encoding="utf-8")
+    with pytest.raises(ValueError):
+        render(template, name, url)
+
+
+def test_missing_placeholder_is_rejected():
+    with pytest.raises(ValueError, match="placeholder"):
+        render('[model]\nmodel = "fixed"\nbase_url = "${MODEL_URL}"\n',
+               "model", "https://example.org/v1")

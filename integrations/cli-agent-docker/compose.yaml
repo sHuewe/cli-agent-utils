@@ -61,6 +61,8 @@ services:
     init: true
     environment:
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in your environment or .env}"
+      MODEL_NAME: "${MODEL_NAME:-openai/gpt-oss-120b}"
+      MODEL_URL: "${MODEL_URL:-https://openrouter.ai/api/v1}"
     # The existing HTTP policy permits only real loopback endpoints.
     # Share demo-mcp's namespace, not the host network.
     network_mode: "service:demo-mcp"

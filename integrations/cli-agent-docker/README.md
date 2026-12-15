@@ -153,12 +153,22 @@ restricted network access, retention and monitoring.
 
 ## Configuration
 
-- `config.toml`: OpenAI-compatible OpenRouter endpoint, model
-  `openai/gpt-oss-120b` (change as needed), key from OPENROUTER_API_KEY.
-  Mounted read-only. Project configuration can still apply as in normal CLI use.
+- `MODEL_NAME`: OpenAI-compatible model identifier (default `openai/gpt-oss-120b`).
+- `MODEL_URL`: OpenAI-compatible API base URL (default
+  `https://openrouter.ai/api/v1`).
+- `config.toml`: read-only configuration template. The entrypoint renders
+  both environment values into a private temporary TOML file at startup;
+  no image rebuild is required when changing them. The API key remains in
+  OPENROUTER_API_KEY, not in the generated file. Project configuration
+  can still apply as in normal CLI use.
 - `admin_config.toml`: root-owned policy baked into the image, allows only
   openrouter.ai for the model endpoint and the selected credential variable.
-  The demo HTTP MCP is permitted via the loopback host allowlist; other
+  To use a different model host, explicitly update both
+  `network.model_allowed_hosts` and the matching `[[model.credentials]]`
+  host in this file, then rebuild the image. Only supply a key intended for
+  that provider in OPENROUTER_API_KEY. The environment URL does not grant
+  network or credential permissions automatically. Non-loopback model
+  endpoints still require HTTPS. The demo HTTP MCP is permitted via the loopback host allowlist; other
   MCP hosts and web access, sandbox and telemetry are disabled. Rebuild
   after editing the admin policy. The remote audit exporter is enabled
   with its existing dedicated `security_audit.remote.ca_file` option.
@@ -170,6 +180,21 @@ restricted network access, retention and monitoring.
   override from your shell or `.env` before rebuilding. To select a later
   published version, set `CLI_AGENT_REQUIREMENT=shuewe-cli-agent[web]==<version>`
   and run `docker compose up --build`.
+
+For example, set the following in `.env` and recreate the agent container:
+
+```dotenv
+MODEL_NAME=openai/gpt-oss-120b
+MODEL_URL=https://openrouter.ai/api/v1
+```
+
+```sh
+docker compose up -d
+```
+
+Changing these values on the same permitted host does not require
+`--build`. A different host requires the explicit administrative changes
+described above and `docker compose up --build -d`.
 
 The API key is injected at runtime, never passed to the image build. .env and
 workspace are excluded from Git and the build context. Treat .env, container
