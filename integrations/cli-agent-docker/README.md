@@ -238,3 +238,76 @@ container-internal TCP listener, so the Docker network is part of the trust
 boundary. Independent network namespaces do not make a shared bridge safe
 for untrusted services. This HTTPS MCP revision has not been validated with
 a full Docker build and end-to-end MCP call.
+
+## Optional remote Python sandbox (experimental)
+
+The normal Compose setup remains unchanged (sandbox disabled, no Docker
+socket). To enable the experimental HTTPS sandbox executor, use the additional
+Compose file. Both the agent and executor install the same published PyPI
+version, `shuewe-cli-agent[web]==1.1.0rc5`, which includes remote sandbox
+support. To select a later compatible version, set
+`SANDBOX_CLI_AGENT_REQUIREMENT=shuewe-cli-agent[web]==<published-version>`
+in .env and rebuild both images. Remove any previous source archive override.
+No Git installation is required; the ordinary demo also installs RC5 from PyPI.
+
+```cmd
+docker compose down
+docker compose -f compose.yaml -f compose.sandbox.yaml up --build
+```
+
+The existing MCP/collector certificates and workspace remain intact. A separate
+one-shot initializer creates a sandbox-only CA, server keypair and random
+bearer token; these are stored in three additional named volumes. The agent
+receives only the CA and bearer read-only, not the server private key.
+The executor uses an internal Compose network shared only with the agent.
+There is no published executor port, no API key or workspace mount and no
+Docker socket in the agent.
+
+**Important:** the executor itself receives the host Docker socket
+(`/var/run/docker.sock`) and runs with daemon access equivalent to full
+control of that daemon. Do not run this demo on a sensitive host. Docker
+Desktop must use Linux containers and expose its usual Linux daemon socket
+to containers. This is not Docker-in-Docker; each job is a fresh sibling
+container on the existing daemon. A read-only socket bind would not make
+daemon access read-only. Compromise of the executor can compromise the
+daemon; this is not a production or multi-tenant deployment.
+
+The server resolves its own preloaded `python:3.13-slim` tag to an immutable
+local image ID at startup. Client-supplied image IDs, network grants, extra
+Docker flags and unsupported interpreters are rejected. Only the
+`python-offline` profile is supported in this demo, with at most one
+concurrent execution, 60 seconds, 512 MB RAM, one CPU, 64 PIDs and 64 MB
+per tmpfs mount. The Core's existing Docker isolation and cleanup are
+reused (network none, non-root, read-only root, no mounts, bounded TAR
+transfer). The executor does not expose a generic Docker API. Standard
+library Python only; no automatic skill mapping or extra dependencies.
+Offline describes the job, not the HTTPS transfer from the agent.
+
+Try in the Web UI: "Use agent__execute_code with Python to calculate
+sum(range(1001)) and save the result to /output/result.txt. Publish the
+artifact for download." The expected number is 500500. Observe the service
+and security logs with:
+
+```cmd
+docker compose -f compose.yaml -f compose.sandbox.yaml logs -f sandbox-executor cli-agent audit-collector
+```
+
+The overlay builds a separate agent image using `admin_config.sandbox.toml`.
+If using a custom model host, apply your administrative allowlist changes to
+that file as well. Project settings and model environment variables still work.
+To stop the experiment (preserve the certificates):
+
+```cmd
+docker compose -f compose.yaml -f compose.sandbox.yaml down --remove-orphans
+```
+
+To rotate only sandbox certificates/authentication, stop the stack first,
+then remove the three project-prefixed sandbox volumes (default project name
+cli-agent-docker):
+
+```cmd
+docker volume rm cli-agent-docker_sandbox-ca cli-agent-docker_sandbox-server-tls cli-agent-docker_sandbox-auth
+```
+
+Do not remove the ordinary audit or MCP TLS volumes for this migration.
+The new executor has not been validated with an actual Docker daemon in this PR.
