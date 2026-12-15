@@ -202,7 +202,7 @@ restricted network access, retention and monitoring.
   with its existing dedicated `security_audit.remote.ca_file` option.
 - `WORKSPACE_DIR`: host directory mounted at /workspace.
 - `CLI_AGENT_REQUIREMENT`: optional build override for an explicitly pinned
-  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc4`, which
+  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc5`, which
   includes the fixed UI port, host-scoped TLS trust, manual token entry and
   the Web UI/API security-audit initialization fix. No Git
   checkout or source installation is required. Remove any previous Git-based
@@ -243,12 +243,12 @@ a full Docker build and end-to-end MCP call.
 
 The normal Compose setup remains unchanged (sandbox disabled, no Docker
 socket). To enable the experimental HTTPS sandbox executor, use the additional
-Compose file. Until the Core remote executor feature is released on PyPI, both
-the agent and executor use the same pinned public source archive from
-[cli-agent PR #358](https://github.com/sHuewe/cli-agent/pull/358). After a
-compatible release is published, set `SANDBOX_CLI_AGENT_REQUIREMENT` in .env to
-`shuewe-cli-agent[web]==<published-version>` and rebuild both images.
-No Git installation is required; the ordinary demo still installs RC4 from PyPI.
+Compose file. Both the agent and executor install the same published PyPI
+version, `shuewe-cli-agent[web]==1.1.0rc5`, which includes remote sandbox
+support. To select a later compatible version, set
+`SANDBOX_CLI_AGENT_REQUIREMENT=shuewe-cli-agent[web]==<published-version>`
+in .env and rebuild both images. Remove any previous source archive override.
+No Git installation is required; the ordinary demo also installs RC5 from PyPI.
 
 ```cmd
 docker compose down

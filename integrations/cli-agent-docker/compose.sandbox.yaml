@@ -29,7 +29,7 @@ services:
     build:
       context: ./sandbox-executor
       args:
-        CLI_AGENT_REQUIREMENT: "${SANDBOX_CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web] @ https://github.com/sHuewe/cli-agent/archive/23ebe007e7e215b4b8622522e6fa62b66f08d2fe.tar.gz}"
+        CLI_AGENT_REQUIREMENT: "${SANDBOX_CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc5}"
     image: cli-agent-sandbox-executor:local
     init: true
     depends_on:
@@ -60,7 +60,7 @@ services:
     image: cli-agent-docker-sandbox-demo:local
     build:
       args:
-        CLI_AGENT_REQUIREMENT: "${SANDBOX_CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web] @ https://github.com/sHuewe/cli-agent/archive/23ebe007e7e215b4b8622522e6fa62b66f08d2fe.tar.gz}"
+        CLI_AGENT_REQUIREMENT: "${SANDBOX_CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc5}"
         ADMIN_CONFIG_FILE: admin_config.sandbox.toml
     networks: [default, sandbox-net]
     depends_on:
