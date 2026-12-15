@@ -1,0 +1,11 @@
+[agent]
+name = "AuthManager Knowledge Agent"
+description = "Answers technical and functional questions about AuthManager using the configured local workspace and knowledge."
+version = "1.0.0"
+
+[[skills]]
+id = "authmanager-knowledge"
+name = "AuthManager Knowledge"
+description = "Explain AuthManager architecture, configuration and authentication behavior using actual sources."
+tags = ["authmanager", "architecture", "authentication"]
+examples = ["How is authentication implemented?", "Which configuration options does AuthManager expose?"]

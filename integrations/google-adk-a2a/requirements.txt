@@ -1,0 +1,6 @@
+# Isolated integration environment; do not install into cli-agent's venv.
+google-adk[a2a]==2.15.0
+a2a-sdk>=1.0,<2
+httpx>=0.28,<1
+# Match the ADK 2.15.0 upstream LiteLLM compatibility/security bound.
+litellm>=1.84,<1.106.3

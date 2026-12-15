@@ -70,3 +70,4 @@ See [architecture, packaging and migration](docs/architecture.md), the [Compose 
 ## Integrations
 
 - [Native cli-agent Web UI in Docker Compose](integrations/cli-agent-docker/README.md): experimental local bridge-network deployment with socat and OpenRouter.
+- [Google ADK A2A interoperability demo](integrations/google-adk-a2a/README.md): native remote-agent smoke test and general chat UI using cli-agent as a knowledge specialist.

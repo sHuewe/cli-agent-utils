@@ -1,0 +1,12 @@
+[agent] 
+evidence_validation_enabled = true
+system_prompt="prompt.txt"
+
+
+[model]
+provider = "openai"
+model = "z-ai/glm-5.3-flash:floor"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+timeout = 1200
+context_length = 500000
