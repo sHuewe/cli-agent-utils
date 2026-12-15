@@ -3,33 +3,32 @@
 Single-user local smoke test of the embedded Web UI on Docker's normal bridge
 network. No host networking, no Docker socket, no nested Docker and no sandbox.
 The agent still binds to 127.0.0.1:8765. A second container provides a small
-Streamable HTTP MCP server on 127.0.0.1:8001. Both containers share the
-MCP service's network namespace on the Compose bridge (not the host network).
+Streamable HTTP MCP server over HTTPS at https://demo-mcp:8001/mcp.
+All services have independent network namespaces on the Compose bridge.
 A separate OpenTelemetry Collector receives security audit records via HTTPS.
-A one-shot offline initialization service generates the demo TLS certificates.
+A one-shot offline initialization service generates a shared demo CA and
+separate server certificates and private keys.
 
 ```text
 Browser http://127.0.0.1:8765
   -> Docker published port 127.0.0.1:8765:8766
   -> socat 0.0.0.0:8766 (raw TCP)
   -> cli-agent 127.0.0.1:8765
-       -> Demo MCP http://127.0.0.1:8001/mcp
+       -> Demo MCP https://demo-mcp:8001/mcp
        -> Audit Collector https://audit-collector:4318/v1/logs
 ```
 
-The `demo-mcp` service owns the shared network namespace and therefore
-declares the UI port mapping. `cli-agent` uses
-`network_mode: "service:demo-mcp"` and starts only after the MCP listener
-passes its health check. This avoids changing cli-agent's deliberate policy
-that unencrypted HTTP is accepted only for loopback hosts. A regular
-service-name URL such as http://demo-mcp:8001/mcp would be rejected even
-with an admin host allowlist. Independent network namespaces would require
-HTTPS and a trusted server certificate for the MCP endpoint.
+The `cli-agent` service owns the UI port mapping. It starts after the MCP
+server passes a hostname-verifying TLS health check. The agent's
+administrator-configured host-specific trust rule permits the demo CA only
+for `demo-mcp`, using exclusive CA trust. The collector continues to use its
+dedicated audit CA configuration.
 
-Only network isolation is shared; the containers have separate filesystems,
-users and process namespaces. No workspace or OpenRouter credential is
-passed to the MCP service. The MCP port is not published to the host.
-Treat the two services as mutually trusted for network access.
+No workspace or OpenRouter credential is passed to the MCP service. Neither
+the MCP nor the collector port is published to the host. The MCP server
+keeps DNS-rebinding protection enabled, accepts only the expected Host
+header and rejects browser Origin headers. HTTPS authenticates the server,
+not the client; only trusted containers belong on this demo bridge.
 
 The HTTP Host and Origin are not rewritten. Use **127.0.0.1**, not localhost,
 and keep the host port equal to the agent port (8765). The existing browser
@@ -69,9 +68,22 @@ by cli-agent. Alternatively append #token=<printed-token> to that URL.
 The automatic browser launch inside the container is not relied on.
 Stop with Ctrl+C / `docker compose down`.
 
+### Upgrade from the shared-network demo
+
+The old audit-only CA signing key was deliberately discarded. To issue both
+server certificates, rotate the three demo TLS volumes once:
+
+```cmd
+docker compose down --remove-orphans -v
+docker compose up --build
+```
+
+This removes the old initialization container and certificate material, not
+the host workspace or `.env`. Use the same Compose project name as before.
+
 ## Windows checkout troubleshooting
 
-If a container reports `exec /usr/local/bin/generate-audit-certs: no such file or directory`
+If a container reports `exec /usr/local/bin/generate-demo-certs: no such file or directory`
 (or the same error for `start-cli-agent`), a CRLF shell-script shebang
 may be the cause. The demo's Git attributes enforce LF for shell scripts,
 and both Dockerfiles normalize line endings and check shell syntax during
@@ -102,8 +114,8 @@ Try these prompts in the Web UI:
 
 Approve the tool call if prompted. No automatic MCP approvals are configured.
 Check `docker compose logs -f demo-mcp` for MCP requests.
-If recreating the namespace-owning service, recreate both containers
-together (e.g. `docker compose down`, then `docker compose up --build`).
+The server uses Uvicorn TLS directly; no separate proxy or shared network
+namespace is needed.
 
 ## Remote security audit
 
@@ -142,15 +154,15 @@ audit event and does not guarantee delivery.
 
 ### Demo TLS
 
-`audit-cert-init` generates a dedicated CA and a server certificate with
-DNS SAN `audit-collector` (valid for 365 days). It runs without a network,
-writes the public CA into the `audit-ca` named volume and the collector
-certificate and private key into the separate `audit-server-tls` volume.
-The temporary CA signing key is not retained. The collector runs as a
-non-root user and its key is readable only by that identity; cli-agent
-mounts only the public CA read-only. No certificates or keys are committed.
-Existing valid material is reused on subsequent starts. Invalid, missing
-or expired material in a partially populated volume fails closed.
+`cert-init` (built from the existing `audit-certs/` directory) generates a
+dedicated CA and two server certificates, with DNS SANs `audit-collector`
+and `demo-mcp` (valid for 365 days). It runs without a network and writes
+the public CA into `audit-ca`. Each server receives only its own private
+key and certificate through `audit-server-tls` or `mcp-server-tls`, mounted
+read-only and readable by the corresponding non-root service UID. The agent
+and MCP TLS health check receive the public CA read-only. The temporary CA
+signing key is not retained. Existing valid material is reused; missing,
+mismatched or expired certificate material fails closed.
 To rotate the demo certificates, stop the entire stack and remove its named
 volumes (only demo TLS material in this Compose project):
 
@@ -183,8 +195,9 @@ restricted network access, retention and monitoring.
   host in this file, then rebuild the image. Only supply a key intended for
   that provider in OPENROUTER_API_KEY. The environment URL does not grant
   network or credential permissions automatically. Non-loopback model
-  endpoints still require HTTPS. The demo HTTP MCP is permitted via the loopback host allowlist; other
-  MCP hosts and web access, sandbox and telemetry are disabled. Rebuild
+  endpoints still require HTTPS. The demo HTTPS MCP is permitted via the exact host allowlist and an exclusive
+  `[[network.tls_trust]]` rule for `demo-mcp`; other MCP hosts and web access,
+  sandbox and telemetry are disabled. Rebuild
   after editing the admin policy. The remote audit exporter is enabled
   with its existing dedicated `security_audit.remote.ca_file` option.
 - `WORKSPACE_DIR`: host directory mounted at /workspace.
@@ -221,7 +234,6 @@ Use a recent Docker Engine (28+ for the localhost publishing fix).
 This is a demo, not an approved multi-user or remote deployment. It does not
 change cli-agent's security model. The forwarder intentionally exposes a
 container-internal TCP listener, so the Docker network is part of the trust
-boundary. The two containers also share loopback access; this example is not
-an isolation boundary between mutually untrusted services. No Docker build,
-end-to-end MCP call, live OpenRouter request or real collector ingestion has
-been validated here.
+boundary. Independent network namespaces do not make a shared bridge safe
+for untrusted services. This HTTPS MCP revision has not been validated with
+a full Docker build and end-to-end MCP call.

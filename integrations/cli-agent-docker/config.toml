@@ -18,4 +18,4 @@ log_tool_results = false
 [[mcp_servers]]
 name = "demo"
 transport = "streamable_http"
-url = "http://127.0.0.1:8001/mcp"
+url = "https://demo-mcp:8001/mcp"
