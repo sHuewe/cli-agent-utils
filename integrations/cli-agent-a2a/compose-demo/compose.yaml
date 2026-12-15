@@ -5,7 +5,7 @@ x-agent: &agent
     context: .
     target: agent
     args:
-      CORE_REF: "${CORE_REF:-df14e1565950acb0f7821f2e447d14fb6cc5789a}"
+      CORE_REF: "${CORE_REF:-0b7bd477eb53d880605137bfc42ea70d0ba79d86}"
   image: cli-agent-a2a-demo:local
   init: true
   environment:

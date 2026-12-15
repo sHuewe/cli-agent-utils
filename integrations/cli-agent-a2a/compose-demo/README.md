@@ -11,7 +11,11 @@ namespace. The example uses fictional Northtrail data.
 Each specialist has its own read-only workspace and `--with-os-read`. The
 only explicitly preapproved local tools are `os__read_file` and
 `os__list_files`. The caller cannot read either specialist's files and must
-delegate via native A2A tools. Caller approvals remain interactive.
+delegate via native A2A tools. Caller approvals remain interactive. The
+orchestrator has no project-specific system prompt: it discovers the
+specialists through their Agent Cards and uses the generic coordination
+instruction built into the Core runtime. The example call sequence below
+is an expected outcome, not a hard-coded orchestration rule.
 
 ## Start (Windows CMD or shell)
 

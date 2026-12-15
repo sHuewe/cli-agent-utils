@@ -61,8 +61,13 @@ def test_policy_card_urls_and_distinct_domains():
     assert (DEMO / "workspaces/catalog/catalog.md").is_file()
     assert (DEMO / "workspaces/support/support-policy.md").is_file()
     assert not list((DEMO / "workspaces/orchestrator").glob("*.md"))
-    for role in ("catalog", "support", "orchestrator"):
+    for role in ("catalog", "support"):
         assert load_toml(f"workspaces/{role}/.cli-agent/project.toml")["agent"]["system_prompt"] == "system.md"
+    caller_workspace = DEMO / "workspaces/orchestrator"
+    assert caller_workspace.is_dir()
+    assert not (caller_workspace / ".cli-agent/project.toml").exists()
+    assert not (caller_workspace / ".cli-agent/system.md").exists()
+    assert not config.get("agent", {}).get("system_prompt")
 
 
 def test_model_name_rendering_is_literal():

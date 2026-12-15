@@ -7,8 +7,8 @@ RUN sed -i 's/\r$//' /usr/local/bin/generate-certs \
 ENTRYPOINT ["/usr/local/bin/generate-certs"]
 
 FROM python:3.13-slim AS agent
-ARG CORE_REF=df14e1565950acb0f7821f2e447d14fb6cc5789a
-# The A2A client is not yet in the published release. Pin the reviewed source
+ARG CORE_REF=0b7bd477eb53d880605137bfc42ea70d0ba79d86
+# The A2A client is not yet in the published release. Pin the source
 # snapshot; a later commit/tag can be selected explicitly for development.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git socat ca-certificates \
