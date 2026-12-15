@@ -1,7 +1,7 @@
 FROM python:3.13-slim
 
 # Install the published, explicitly pinned PyPI distribution.
-ARG CLI_AGENT_REQUIREMENT="shuewe-cli-agent[web]==1.1.0rc5"
+ARG CLI_AGENT_REQUIREMENT="shuewe-cli-agent[web]==1.1.0rc6"
 RUN apt-get update \
     && apt-get install -y --no-install-recommends socat ca-certificates \
     && python -m pip install --no-cache-dir "${CLI_AGENT_REQUIREMENT}" \

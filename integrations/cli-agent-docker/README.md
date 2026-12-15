@@ -214,7 +214,7 @@ restricted network access, retention and monitoring.
   enables skill discovery from that path. Skills are activated as needed;
   sandbox script execution requires the explicit administrator mappings below.
 - `CLI_AGENT_REQUIREMENT`: optional build override for an explicitly pinned
-  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc5`, which
+  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc6`, which
   includes the fixed UI port, host-scoped TLS trust, manual token entry and
   the Web UI/API security-audit initialization fix. No Git
   checkout or source installation is required. Remove any previous Git-based

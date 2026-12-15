@@ -2,6 +2,7 @@
 
 The Docker deployment has moved to the [unified Compose demo](../cli-agent-docker/README.md).
 Start both the native UI and this frontend there with one `docker compose up --build`.
+The shared Compose stack pins cli-agent `1.1.0rc6` from PyPI.
 
 This directory remains the build context of the official assistant-ui
 `with-ag-ui` example. The only custom application code is the same-origin
