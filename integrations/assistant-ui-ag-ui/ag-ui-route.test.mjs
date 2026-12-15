@@ -2,6 +2,9 @@
 // Run with: node --experimental-strip-types --test ag-ui-route.test.mjs
 import assert from "node:assert/strict";
 import { test, mock } from "node:test";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { POST } from "./ag-ui-route.ts";
 
 const host = "127.0.0.1:3000";
@@ -74,5 +77,31 @@ test("same-origin JSON is forwarded as AG-UI SSE with server-only token", async 
     assert.equal(fetched.mock.callCount(), 1);
   } finally {
     fetched.mock.restore();
+  }
+});
+
+test("token file takes precedence, reloads on rotation and fails closed if missing", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "agui-token-"));
+  const file = join(dir, "token");
+  process.env.CLI_AGENT_API_TOKEN_FILE = file;
+  const seen = [];
+  const fetched = mock.method(globalThis, "fetch", async (_upstream, options) => {
+    seen.push(options.headers.Authorization);
+    assert.equal(options.redirect, "error");
+    return new Response("ok");
+  });
+  try {
+    assert.equal((await POST(request())).status, 503);
+    await writeFile(file, "first-token");
+    assert.equal((await POST(request())).status, 200);
+    await writeFile(file, "rotated-token");
+    assert.equal((await POST(request())).status, 200);
+    await rm(file);
+    assert.equal((await POST(request())).status, 503);
+    assert.deepEqual(seen, ["Bearer first-token", "Bearer rotated-token"]);
+  } finally {
+    fetched.mock.restore();
+    delete process.env.CLI_AGENT_API_TOKEN_FILE;
+    await rm(dir, {recursive: true, force: true});
   }
 });

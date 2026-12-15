@@ -1,7 +1,7 @@
 **
 !Dockerfile
-!admin_config.toml
 !entrypoint.sh
 !wait-for-audit.py
 !render-config.py
+!start-api.py
 !admin_config.sandbox.toml
