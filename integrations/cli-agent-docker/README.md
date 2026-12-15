@@ -202,8 +202,9 @@ restricted network access, retention and monitoring.
   with its existing dedicated `security_audit.remote.ca_file` option.
 - `WORKSPACE_DIR`: host directory mounted at /workspace.
 - `CLI_AGENT_REQUIREMENT`: optional build override for an explicitly pinned
-  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc3`, which
-  includes the fixed UI port and the host-scoped TLS trust feature. No Git
+  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc4`, which
+  includes the fixed UI port, host-scoped TLS trust, manual token entry and
+  the Web UI/API security-audit initialization fix. No Git
   checkout or source installation is required. Remove any previous Git-based
   override from your shell or `.env` before rebuilding. To select a later
   published version, set `CLI_AGENT_REQUIREMENT=shuewe-cli-agent[web]==<version>`
