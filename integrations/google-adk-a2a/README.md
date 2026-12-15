@@ -9,7 +9,7 @@ Two modes:
 - `smoke.py`: run the remote agent directly through an ADK runner, no
   orchestrator API key needed. The cli-agent server still needs its own model.
 - `adk web`: a real general chat agent decides when to delegate to the
-  cli-agent specialist.
+  cli-agent specialist. Its model is accessed through OpenRouter via LiteLLM.
 
 ## 1. Start the server (separate environment)
 
@@ -90,13 +90,23 @@ failure or absent expected text produces a nonzero exit status.
 
 ## 4. Real chat agent (ADK web UI)
 
-Set `GOOGLE_API_KEY` in the client environment, not the server workspace.
-Default model: `gemini-flash-latest`. Override via `ADK_MODEL`.
+The general chat agent uses OpenRouter through LiteLLM by default. LiteLLM
+is included in `requirements.txt`; neither a Gemini key nor Google Cloud
+credentials are required. The server continues to use its own cli-agent
+model configuration independently.
 
-For OpenRouter instead, install LiteLLM separately in the client venv
-(`python -m pip install litellm`), set `OPENROUTER_API_KEY` and set
-`ADK_MODEL=openrouter/<provider>/<model>` to an available model supporting
-tool/agent delegation. No Gemini key is needed for this path.
+Set `OPENROUTER_API_KEY` securely in the client environment (do not commit it
+or put it in the server workspace). The default model is
+`openai/gpt-oss-120b`. Override with any available OpenRouter model ID that
+supports tool calling, for example:
+
+```sh
+export ADK_MODEL=openai/gpt-oss-120b
+```
+
+PowerShell: `$env:ADK_MODEL = 'openai/gpt-oss-120b'`. The code adds the
+LiteLLM `openrouter/` prefix automatically; an already prefixed ID is also
+accepted. Set the API key before starting the UI.
 
 ```sh
 adk web --host 127.0.0.1 --port 8000 .
