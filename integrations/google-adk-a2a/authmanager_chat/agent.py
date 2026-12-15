@@ -11,7 +11,10 @@ model_name = os.environ.get("ADK_MODEL", "openai/gpt-oss-120b")
 # Accept the OpenRouter model ID or an already prefixed LiteLLM model ID.
 if not model_name.startswith("openrouter/"):
     model_name = "openrouter/" + model_name
-model = LiteLlm(model=model_name)
+# ADK supplies ordinary function tools; LiteLLM's proxy-only MCP gateway
+# imports MCP 2.x types even for these tools in LiteLLM 1.106.x.
+# Skip that gateway, not ADK's function calling or native A2A transport.
+model = LiteLlm(model=model_name, _skip_mcp_handler=True)
 
 root_agent = Agent(
     name="general_chat",
