@@ -1,0 +1,53 @@
+# Baked into the image, separate from user/project configuration.
+[network]
+model_allowed_hosts = ["openrouter.ai"]
+mcp_allowed_hosts = ["demo-mcp"]
+web_allowed_hosts = []
+
+[[network.tls_trust]]
+host = "demo-mcp"
+ca_file = "/etc/cli-agent/certs/demo-ca.pem"
+include_default_cas = false
+
+[[model.credentials]]
+provider = "openai"
+host = "openrouter.ai"
+allowed_api_key_envs = ["OPENROUTER_API_KEY"]
+
+[sandbox]
+enabled = true
+backend = "remote"
+code_interpreter = "python"
+
+[sandbox.remote]
+url = "https://sandbox-executor:8443/v1/execute"
+ca_file = "/etc/cli-agent/sandbox-ca/ca.pem"
+token_file = "/etc/cli-agent/sandbox-auth/token"
+
+[sandbox.runtimes.python]
+profile = "python-offline"
+timeout_seconds = 60
+memory_mb = 512
+cpus = 1.0
+pids = 64
+storage_mb = 64
+
+[sandbox.runtimes.python.interpreters]
+python = "/usr/local/bin/python"
+
+[telemetry]
+enabled = false
+
+[security_audit]
+enabled = true
+revision = "docker-demo-sandbox-v1"
+
+[security_audit.remote]
+enabled = true
+protocol = "otlp-http"
+endpoint = "https://audit-collector:4318/v1/logs"
+timeout_seconds = 3
+ca_file = "/etc/cli-agent/certs/demo-ca.pem"
+
+[output]
+minimum_ai_label = "inline"

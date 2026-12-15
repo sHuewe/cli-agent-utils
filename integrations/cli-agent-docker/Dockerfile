@@ -12,7 +12,8 @@ RUN groupadd --gid 10001 agent \
     && install -d -o root -g root -m 0755 /etc/cli-agent \
     && install -d -o agent -g agent -m 0755 /workspace
 
-COPY --chown=0:0 admin_config.toml /etc/cli-agent/admin_config.toml
+ARG ADMIN_CONFIG_FILE=admin_config.toml
+COPY --chown=0:0 ${ADMIN_CONFIG_FILE} /etc/cli-agent/admin_config.toml
 COPY --chown=0:0 entrypoint.sh /usr/local/bin/start-cli-agent
 COPY --chown=0:0 wait-for-audit.py /usr/local/bin/wait-for-audit.py
 COPY --chown=0:0 render-config.py /usr/local/bin/render-config.py

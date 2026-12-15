@@ -1,0 +1,80 @@
+# Optional experimental executor. Start with both Compose files.
+services:
+  sandbox-cert-init:
+    build: ./sandbox-executor/certs
+    network_mode: none
+    read_only: true
+    tmpfs:
+      - /tmp:mode=0700
+    volumes:
+      - sandbox-ca:/ca
+      - sandbox-server-tls:/server
+      - sandbox-auth:/auth
+    restart: "no"
+
+  # Compose prepares the server-owned runtime image. The executor resolves
+  # its immutable local image ID at startup and never pulls during a job.
+  sandbox-image:
+    image: python:3.13-slim
+    pull_policy: missing
+    network_mode: none
+    user: "65532:65532"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: ["/bin/true"]
+    restart: "no"
+
+  sandbox-executor:
+    build:
+      context: ./sandbox-executor
+      args:
+        CLI_AGENT_REQUIREMENT: "${SANDBOX_CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web] @ https://github.com/sHuewe/cli-agent/archive/14bfa1351967aade4d63536b74a0c87cdbcd8061.tar.gz}"
+    image: cli-agent-sandbox-executor:local
+    init: true
+    depends_on:
+      sandbox-cert-init:
+        condition: service_completed_successfully
+      sandbox-image:
+        condition: service_completed_successfully
+    networks: [sandbox-net]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - sandbox-server-tls:/certs:ro
+      - sandbox-auth:/auth:ro
+      - sandbox-ca:/ca:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "/app/healthcheck.py"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    stop_grace_period: 90s
+    restart: "no"
+
+  cli-agent:
+    image: cli-agent-docker-sandbox-demo:local
+    build:
+      args:
+        CLI_AGENT_REQUIREMENT: "${SANDBOX_CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web] @ https://github.com/sHuewe/cli-agent/archive/14bfa1351967aade4d63536b74a0c87cdbcd8061.tar.gz}"
+        ADMIN_CONFIG_FILE: admin_config.sandbox.toml
+    networks: [default, sandbox-net]
+    depends_on:
+      sandbox-executor:
+        condition: service_healthy
+    volumes:
+      - sandbox-ca:/etc/cli-agent/sandbox-ca:ro
+      - sandbox-auth:/etc/cli-agent/sandbox-auth:ro
+
+networks:
+  sandbox-net:
+    internal: true
+
+volumes:
+  sandbox-ca:
+  sandbox-server-tls:
+  sandbox-auth:
