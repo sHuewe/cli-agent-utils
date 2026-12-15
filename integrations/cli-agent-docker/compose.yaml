@@ -1,8 +1,8 @@
 services:
-  audit-cert-init:
+  cert-init:
     build:
       context: ./audit-certs
-    image: cli-agent-audit-cert-init:local
+    image: cli-agent-cert-init:local
     network_mode: none
     read_only: true
     tmpfs:
@@ -10,6 +10,7 @@ services:
     volumes:
       - audit-ca:/ca
       - audit-server-tls:/server
+      - mcp-server-tls:/mcp
     restart: "no"
 
   audit-collector:
@@ -17,7 +18,7 @@ services:
     user: "10001:10001"
     command: ["--config=/etc/otelcol/config.yaml"]
     depends_on:
-      audit-cert-init:
+      cert-init:
         condition: service_completed_successfully
     volumes:
       - ./collector-config.yaml:/etc/otelcol/config.yaml:ro
@@ -34,12 +35,14 @@ services:
       context: ./demo-mcp
     image: cli-agent-demo-mcp:local
     init: true
-    # This service owns the project's shared network namespace.
-    # Publish only the socat UI port, never the loopback MCP port.
-    ports:
-      - "127.0.0.1:8765:8766"
+    depends_on:
+      cert-init:
+        condition: service_completed_successfully
+    volumes:
+      - mcp-server-tls:/certs:ro
+      - audit-ca:/ca:ro
     healthcheck:
-      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 8001), timeout=2).close()"]
+      test: ["CMD", "python", "/app/healthcheck.py"]
       interval: 2s
       timeout: 3s
       retries: 20
@@ -56,24 +59,32 @@ services:
     build:
       context: .
       args:
-        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc3}"
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc5}"
     image: cli-agent-docker-demo:local
     init: true
     environment:
       OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in your environment or .env}"
-    # The existing HTTP policy permits only real loopback endpoints.
-    # Share demo-mcp's namespace, not the host network.
-    network_mode: "service:demo-mcp"
+      MODEL_NAME: "${MODEL_NAME:-openai/gpt-oss-120b}"
+      MODEL_URL: "${MODEL_URL:-https://openrouter.ai/api/v1}"
+    # Publish only the raw TCP Web UI relay on the host loopback.
+    ports:
+      - "127.0.0.1:8765:8766"
     depends_on:
       demo-mcp:
         condition: service_healthy
         restart: true
-      audit-cert-init:
+      cert-init:
         condition: service_completed_successfully
       audit-collector:
         condition: service_started
     volumes:
       - audit-ca:/etc/cli-agent/certs:ro
+      - type: bind
+        source: ../../skills
+        target: /opt/cli-agent-utils/skills
+        read_only: true
+        bind:
+          create_host_path: false
       - type: bind
         source: "${WORKSPACE_DIR:-./workspace}"
         target: /workspace
@@ -95,3 +106,4 @@ services:
 volumes:
   audit-ca:
   audit-server-tls:
+  mcp-server-tls:

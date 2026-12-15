@@ -3,3 +3,5 @@
 !admin_config.toml
 !entrypoint.sh
 !wait-for-audit.py
+!render-config.py
+!admin_config.sandbox.toml

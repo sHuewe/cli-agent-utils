@@ -2,10 +2,15 @@ dump_llm_context = false
 
 [model]
 provider = "openai"
-model = "openai/gpt-oss-120b"
-base_url = "https://openrouter.ai/api/v1"
+# Rendered from the Compose environment at container startup.
+model = "${MODEL_NAME}"
+base_url = "${MODEL_URL}"
 api_key_env = "OPENROUTER_API_KEY"
 timeout = 120
+
+[skills]
+enabled = true
+paths = ["/opt/cli-agent-utils/skills"]
 
 [logging]
 enabled = false
@@ -17,4 +22,4 @@ log_tool_results = false
 [[mcp_servers]]
 name = "demo"
 transport = "streamable_http"
-url = "http://127.0.0.1:8001/mcp"
+url = "https://demo-mcp:8001/mcp"
