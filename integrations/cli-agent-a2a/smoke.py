@@ -52,7 +52,7 @@ async def smoke(args: argparse.Namespace) -> int:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, required=True, help="Caller config with A2A entry")
-    parser.add_argument("--admin", type=Path, required=True, help="Caller admin policy with exact A2A identity")
+    parser.add_argument("--admin", type=Path, required=True, help="Caller admin host allowlist and optional credential binding")
     parser.add_argument("--workspace", type=Path, required=True, help="Separate empty caller workspace")
     parser.add_argument("--question", default=DEFAULT_QUESTION)
     parser.add_argument("--expect", default="NOVA-417")
