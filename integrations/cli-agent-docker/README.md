@@ -69,6 +69,21 @@ by cli-agent. Alternatively append #token=<printed-token> to that URL.
 The automatic browser launch inside the container is not relied on.
 Stop with Ctrl+C / `docker compose down`.
 
+## Windows checkout troubleshooting
+
+If a container reports `exec /usr/local/bin/generate-audit-certs: no such file or directory`
+(or the same error for `start-cli-agent`), a CRLF shell-script shebang
+may be the cause. The demo's Git attributes enforce LF for shell scripts,
+and both Dockerfiles normalize line endings and check shell syntax during
+the build, even when the checkout uses CRLF. After updating the repository:
+
+```cmd
+docker compose down
+docker compose up --build
+```
+
+There is no need to remove the certificate volumes for this error.
+
 ## Demo MCP
 
 The standalone Python server in `demo-mcp/` uses the official MCP SDK
