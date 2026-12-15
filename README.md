@@ -65,6 +65,8 @@ The GitHub Actions workflow tests each distribution in a **fresh, isolated** env
 
 Source Knowledge, OKF v4 and RAG Golden Generator support a separate shared checkout via `cli-agent-flow run flow/.../flow.toml --flow-root /path/to/cli-agent-utils --workspace /path/to/project` (requires cli-agent PR #346). Project-specific parameters are passed with `--input`, `--input-json` or `--input-file`; generated data/checkpoints remain in the project workspace. See the respective READMEs for actual entry points and defaults. Older OKF flows retain their existing workspace-local configuration conventions.
 
+The dedicated [cli-agent security review flow](flow/security/cli-agent/README.md) runs six read-only review domains, a cross-domain recheck and a final report using the configured internal model. It is intentionally specific to the cli-agent repository, not a generic project audit.
+
 See [architecture, packaging and migration](docs/architecture.md), the [Compose README](mcp/compose/README.md), the [Code-Validator documentation](mcp/code-validator/README.md), and the [Code-Validator Docker image guide](mcp/code-validator/docs/images.md).
 
 ## Integrations

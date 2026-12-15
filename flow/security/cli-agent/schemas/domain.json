@@ -1,0 +1,214 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "domain_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "snapshot_sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "scope_status": {
+      "type": "string",
+      "enum": [
+        "reviewed_selected_paths",
+        "partial",
+        "blocked"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 900
+    },
+    "coverage": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 350
+          },
+          "start_line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "end_line": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          },
+          "quote": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 240
+          },
+          "purpose": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 250
+          }
+        },
+        "required": [
+          "path",
+          "start_line",
+          "end_line",
+          "quote",
+          "purpose"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 45
+    },
+    "gaps": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 400
+      },
+      "minItems": 0,
+      "maxItems": 18
+    },
+    "findings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "finding_id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]*-[0-9]{3}$"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "info"
+            ]
+          },
+          "confidence": {
+            "type": "string",
+            "enum": [
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 160
+          },
+          "trust_boundary": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 240
+          },
+          "preconditions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 250
+            },
+            "minItems": 0,
+            "maxItems": 6
+          },
+          "scenario": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 1100
+          },
+          "existing_mitigations": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 650
+          },
+          "recommended_fix": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 650
+          },
+          "regression_test": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 650
+          },
+          "code_refs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "path": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 350
+                },
+                "start_line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "end_line": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "quote": {
+                  "type": "string",
+                  "minLength": 8,
+                  "maxLength": 240
+                }
+              },
+              "required": [
+                "path",
+                "start_line",
+                "end_line",
+                "quote"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "finding_id",
+          "severity",
+          "confidence",
+          "title",
+          "trust_boundary",
+          "preconditions",
+          "scenario",
+          "existing_mitigations",
+          "recommended_fix",
+          "regression_test",
+          "code_refs"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 10
+    }
+  },
+  "required": [
+    "domain_id",
+    "snapshot_sha256",
+    "scope_status",
+    "summary",
+    "coverage",
+    "gaps",
+    "findings"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,33 @@
+name: cli-agent security review flow integration
+
+on:
+  pull_request:
+    paths:
+      - 'flow/security/cli-agent/**'
+      - 'tests/test_cli_agent_security_review_flow.py'
+      - '.github/workflows/cli-agent-security-review.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  review-flow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      # The required Flow features are not in the last stable package yet.
+      # Pin the tested release candidate, update deliberately after release.
+      - uses: actions/checkout@v4
+        with:
+          repository: sHuewe/cli-agent
+          ref: 46f397d5d0ed13f587e2fa5a9353090c401e364e
+          path: .review-core
+          persist-credentials: false
+      - name: Install release candidate and contract test dependencies
+        run: python -m pip install ./.review-core "pytest>=9,<10"
+      - name: Test full Flow execution and resume with synthetic model responses
+        run: python -m pytest tests/test_cli_agent_security_review_flow.py -q
