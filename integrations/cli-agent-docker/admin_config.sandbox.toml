@@ -35,6 +35,9 @@ storage_mb = 64
 [sandbox.runtimes.python.interpreters]
 python = "/usr/local/bin/python"
 
+[sandbox.skills]
+table-tennis = "python"
+
 [telemetry]
 enabled = false
 

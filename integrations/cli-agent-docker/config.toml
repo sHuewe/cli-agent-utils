@@ -8,6 +8,10 @@ base_url = "${MODEL_URL}"
 api_key_env = "OPENROUTER_API_KEY"
 timeout = 120
 
+[skills]
+enabled = true
+paths = ["/opt/cli-agent-utils/skills"]
+
 [logging]
 enabled = false
 log_prompts = false

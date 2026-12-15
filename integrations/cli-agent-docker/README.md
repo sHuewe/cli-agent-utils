@@ -201,6 +201,10 @@ restricted network access, retention and monitoring.
   after editing the admin policy. The remote audit exporter is enabled
   with its existing dedicated `security_audit.remote.ca_file` option.
 - `WORKSPACE_DIR`: host directory mounted at /workspace.
+- The repository `skills/` directory is bind-mounted read-only at
+  `/opt/cli-agent-utils/skills` in the agent service. The mounted config
+  enables skill discovery from that path. Skills are activated as needed;
+  the ordinary Compose stack does not authorize sandbox script execution.
 - `CLI_AGENT_REQUIREMENT`: optional build override for an explicitly pinned
   PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc5`, which
   includes the fixed UI port, host-scoped TLS trust, manual token entry and
@@ -280,8 +284,14 @@ concurrent execution, 60 seconds, 512 MB RAM, one CPU, 64 PIDs and 64 MB
 per tmpfs mount. The Core's existing Docker isolation and cleanup are
 reused (network none, non-root, read-only root, no mounts, bounded TAR
 transfer). The executor does not expose a generic Docker API. Standard
-library Python only; no automatic skill mapping or extra dependencies.
-Offline describes the job, not the HTTPS transfer from the agent.
+library Python only; no extra dependencies. The sandbox admin config
+explicitly maps the repository\u0027s `table-tennis` skill to the same offline Python
+runtime. Skill files are read-only in the agent; the executor receives a
+bounded skill snapshot per call, not the host bind mount. The network grant
+remains disabled, so myTT queries are not supported by this demo.
+Additional skills are discoverable from the mount but need an explicit
+administrator runtime mapping for script execution. Offline describes the
+job, not the HTTPS transfer from the agent.
 
 Try in the Web UI: "Use agent__execute_code with Python to calculate
 sum(range(1001)) and save the result to /output/result.txt. Publish the
@@ -291,6 +301,16 @@ and security logs with:
 ```cmd
 docker compose -f compose.yaml -f compose.sandbox.yaml logs -f sandbox-executor cli-agent audit-collector
 ```
+
+To exercise an installed skill, ask in a fresh session: "Aktiviere den
+Skill table-tennis und berechne mit dessen installiertem Skript die
+Siegwahrscheinlichkeit für TTR 1200 gegen 1300." Check the tool trace for
+`skill__table-tennis__execute_script` (or its configured typed binding, if
+one is configured), with `scripts/tt.py` and the `win-probability` command.
+The expected probability is below 50 percent for the lower-rated player; no extra approval
+is required for offline execution. Do not expect live myTT queries to work.
+Keep the checked-out skill tree free of local caches, hidden files or links
+that the Core rejects when creating the skill snapshot.
 
 The overlay builds a separate agent image using `admin_config.sandbox.toml`.
 If using a custom model host, apply your administrative allowlist changes to

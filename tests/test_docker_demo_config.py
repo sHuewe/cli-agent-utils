@@ -71,3 +71,28 @@ def test_demo_tls_network_and_admin_policy():
         "include_default_cas": False,
     }]
     assert policy["security_audit"]["remote"]["ca_file"] == "/etc/cli-agent/certs/demo-ca.pem"
+
+
+def test_repository_skills_read_only_mount_and_offline_mapping():
+    import yaml
+
+    compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
+    agent = compose["services"]["cli-agent"]
+    config = tomllib.loads(render((DEMO / "config.toml").read_text(encoding="utf-8"),
+                                  "model", "https://openrouter.ai/api/v1"))
+    assert config["skills"]["enabled"] is True
+    assert config["skills"]["paths"] == ["/opt/cli-agent-utils/skills"]
+    mount = next(v for v in agent["volumes"] if isinstance(v, dict)
+                 and v["target"] == config["skills"]["paths"][0])
+    assert mount["type"] == "bind" and mount["read_only"] is True
+    assert mount["bind"]["create_host_path"] is False
+    assert (DEMO / mount["source"] / "table-tennis" / "SKILL.md").is_file()
+    ordinary = tomllib.loads((DEMO / "admin_config.toml").read_text(encoding="utf-8"))
+    assert not ordinary.get("sandbox", {}).get("enabled", False)
+    policy = tomllib.loads((DEMO / "admin_config.sandbox.toml").read_text(encoding="utf-8"))["sandbox"]
+    assert policy["skills"]["table-tennis"] == "python"
+    assert policy["runtimes"]["python"]["profile"] == "python-offline"
+    assert not policy.get("network_enabled_skills")
+    overlay = yaml.safe_load((DEMO / "compose.sandbox.yaml").read_text(encoding="utf-8"))
+    executor = overlay["services"]["sandbox-executor"]
+    assert all("/opt/cli-agent-utils/skills" not in str(v) for v in executor["volumes"])

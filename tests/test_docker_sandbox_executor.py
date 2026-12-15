@@ -50,3 +50,15 @@ def test_rejects_unauthorized_execution(change):
         payload["files"] = {}
     with pytest.raises(SandboxError):
         authorize(payload, IMAGE)
+
+
+def test_authorizes_installed_offline_skill_script_snapshot():
+    payload = request()
+    payload["argv"] = ["/usr/local/bin/python", "-B", "-u",
+                       "/work/skill/scripts/tt.py", "win-probability",
+                       "--player", "1200", "--opponent", "1300"]
+    payload["files"] = {"skill/scripts/tt.py": "eA==", "skill/SKILL.md": "eA=="}
+    runtime, argv, files = authorize(payload, IMAGE)
+    assert not runtime.network_enabled
+    assert argv == payload["argv"]
+    assert files == {"skill/scripts/tt.py": b"x", "skill/SKILL.md": b"x"}

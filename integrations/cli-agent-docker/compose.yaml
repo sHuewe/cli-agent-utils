@@ -80,6 +80,12 @@ services:
     volumes:
       - audit-ca:/etc/cli-agent/certs:ro
       - type: bind
+        source: ../../skills
+        target: /opt/cli-agent-utils/skills
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
         source: "${WORKSPACE_DIR:-./workspace}"
         target: /workspace
         bind:
