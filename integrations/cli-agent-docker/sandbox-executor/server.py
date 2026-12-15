@@ -1,4 +1,4 @@
-"""Experimental, authenticated offline Python sandbox executor.
+"""Experimental, authenticated Python sandbox executor.
 
 Only this service has a Docker socket. The job containers never do.
 The server owns the profile, image selection and maximum resource limits.
@@ -25,7 +25,9 @@ from cli_agent.sandbox.protocol import (
 from cli_agent.sandbox.runtime import DockerBackend, SandboxError, SandboxRuntime, safe_relative_path
 from cli_agent.settings.sandbox_config import RuntimeConfig
 
-PROFILE = "python-offline"
+PROFILE = "python"
+# Preserve the original strictly offline profile for existing clients.
+PROFILE_NETWORK_MODES = {PROFILE: (False, True), "python-offline": (False,)}
 IMAGE_TAG = "python:3.13-slim"
 INTERPRETER = "/usr/local/bin/python"
 LIMITS = {"timeout_seconds": (1, 60), "memory_mb": (64, 512),
@@ -34,8 +36,11 @@ LIMITS = {"timeout_seconds": (1, 60), "memory_mb": (64, 512),
 
 def authorize_request(value: dict, image_id: str):
     if (set(value) != {"schema", "profile", "argv", "files", "network_enabled", "limits"}
-            or value["schema"] != SCHEMA or value["profile"] != PROFILE
-            or value["network_enabled"] is not False):
+            or value["schema"] != SCHEMA
+            or not isinstance(value["profile"], str)
+            or value["profile"] not in PROFILE_NETWORK_MODES
+            or type(value["network_enabled"]) is not bool
+            or value["network_enabled"] not in PROFILE_NETWORK_MODES[value["profile"]]):
         raise SandboxError("Unsupported sandbox execution policy.")
     limits = value["limits"]
     if not isinstance(limits, dict) or set(limits) != set(LIMITS):
@@ -53,11 +58,16 @@ def authorize_request(value: dict, image_id: str):
     script = safe_relative_path(argv[3][len("/work/"):])
     if script != "main.py" and not script.startswith("skill/scripts/"):
         raise SandboxError("Unsupported script location.")
+    # Defense in depth: generated source is always offline. The authenticated
+    # cli-agent is trusted to enforce installed-script provenance and approval;
+    # a path prefix alone cannot establish that the submitted bytes are trusted.
+    if value["network_enabled"] and not script.startswith("skill/scripts/"):
+        raise SandboxError("Network access requires an installed skill script.")
     files = decode_files(value["files"])
     if script not in files:
         raise SandboxError("Script missing from explicit inputs.")
-    runtime = RuntimeConfig(name=PROFILE, image=image_id,
-                            network_enabled=False, **limits)
+    runtime = RuntimeConfig(name=value["profile"], image=image_id,
+                            network_enabled=value["network_enabled"], **limits)
     return runtime, argv, files
 
 

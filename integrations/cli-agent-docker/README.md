@@ -277,21 +277,51 @@ daemon access read-only. Compromise of the executor can compromise the
 daemon; this is not a production or multi-tenant deployment.
 
 The server resolves its own preloaded `python:3.13-slim` tag to an immutable
-local image ID at startup. Client-supplied image IDs, network grants, extra
-Docker flags and unsupported interpreters are rejected. Only the
-`python-offline` profile is supported in this demo, with at most one
-concurrent execution, 60 seconds, 512 MB RAM, one CPU, 64 PIDs and 64 MB
-per tmpfs mount. The Core's existing Docker isolation and cleanup are
-reused (network none, non-root, read-only root, no mounts, bounded TAR
-transfer). The executor does not expose a generic Docker API. Standard
-library Python only; no extra dependencies. The sandbox admin config
-explicitly maps the repository\u0027s `table-tennis` skill to the same offline Python
-runtime. Skill files are read-only in the agent; the executor receives a
-bounded skill snapshot per call, not the host bind mount. The network grant
-remains disabled, so myTT queries are not supported by this demo.
-Additional skills are discoverable from the mount but need an explicit
-administrator runtime mapping for script execution. Offline describes the
-job, not the HTTPS transfer from the agent.
+local image ID at startup. Client-supplied image IDs, extra Docker flags and
+unsupported interpreters are rejected. The `python` profile supports offline
+and Docker bridge networking; the old `python-offline` profile remains
+strictly offline. Both use the same image and limits: at most one concurrent
+execution, 60 seconds, 512 MB RAM, one CPU, 64 PIDs and 64 MB per tmpfs mount.
+The Core's existing Docker isolation and cleanup are reused (non-root,
+read-only root, no host mounts, bounded TAR transfer). Standard library
+Python only; no extra dependencies.
+
+Skill mapping and per-skill network authorization live exclusively in the
+cli-agent's baked-in `admin_config.sandbox.toml`, just as for local Docker:
+
+```toml
+[sandbox]
+enabled = true
+backend = "remote"
+code_interpreter = "python"
+network_enabled_skills = ["table-tennis"]
+
+[sandbox.skills]
+table-tennis = "python"
+```
+
+The existing `sandbox.runtimes.python` maps to the executor's `python` profile.
+This snippet is illustrative; do not replace the other required config tables.
+The cli-agent requires exact-tool approval for network-enabled installed
+script calls (including offline calculations for that skill) and disallows
+generated code for the network-enabled skill. General generated Python
+remains offline. Remove the skill from `network_enabled_skills` and rebuild
+the agent to return it to offline execution without changing the mapping.
+
+The executor validates the requested network mode against its profile policy
+and rejects network-enabled generated main.py executions. It does not maintain
+a second skill allowlist. It trusts the authenticated cli-agent for installed
+script provenance and approvals; a script path is not a proof of provenance.
+Keep its bearer credential private. Docker bridge networking is not a
+destination allowlist: enabled scripts can access reachable external and
+internal hosts. The agent's model/MCP/web allowlists do not govern that
+traffic; use external egress restrictions as appropriate.
+
+Skill files are read-only in the agent; the executor receives a bounded
+skill snapshot per call, not the host bind mount. Additional skills are
+discoverable from the mount but need an explicit administrator runtime mapping
+and, if necessary, a network grant. Offline describes the job, not the
+HTTPS transfer from the agent.
 
 Try in the Web UI: "Use agent__execute_code with Python to calculate
 sum(range(1001)) and save the result to /output/result.txt. Publish the
@@ -307,8 +337,13 @@ Skill table-tennis und berechne mit dessen installiertem Skript die
 Siegwahrscheinlichkeit für TTR 1200 gegen 1300." Check the tool trace for
 `skill__table-tennis__execute_script` (or its configured typed binding, if
 one is configured), with `scripts/tt.py` and the `win-probability` command.
-The expected probability is below 50 percent for the lower-rated player; no extra approval
-is required for offline execution. Do not expect live myTT queries to work.
+The expected probability is about 17.73 percent. Approve the installed-script
+tool when prompted; the network grant is per skill, not per subcommand.
+Then try "Aktiviere table-tennis und suche mit dem installierten Skript den
+Verein FC Pech in myTT." Approve the call and inspect its actual tool result.
+Live access depends on Docker networking and the external service.
+Verify separately that a general agent__execute_code HTTPS request fails
+because its job remains offline.
 Keep the checked-out skill tree free of local caches, hidden files or links
 that the Core rejects when creating the skill snapshot.
 
