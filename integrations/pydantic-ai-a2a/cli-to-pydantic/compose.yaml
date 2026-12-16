@@ -4,7 +4,11 @@ x-model-env: &model-env
   MODEL_NAME: "${MODEL_NAME:-openai/gpt-oss-120b}"
 services:
   cert-init:
-    build: {context: .., target: cert-init}
+    build:
+      context: ..
+      target: cert-init
+      args:
+        A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
     environment: {TLS_HOST: pydantic-specialist}
     network_mode: none
     read_only: true
@@ -14,7 +18,11 @@ services:
     security_opt: ["no-new-privileges:true"]
     volumes: [server-credentials:/server, caller-credentials:/caller]
   pydantic-specialist:
-    build: {context: .., target: pydantic}
+    build:
+      context: ..
+      target: pydantic
+      args:
+        A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
     init: true
     command: ["uvicorn", "pydantic_server:create_app", "--factory", "--host", "0.0.0.0",
               "--port", "8443", "--ssl-keyfile", "/run/server/server.key",
@@ -40,6 +48,7 @@ services:
       context: ..
       target: cli
       args:
+        A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
         CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[a2a] @ git+https://github.com/sHuewe/cli-agent.git@f762b98b8f7f88579922c04a113e0ba431066586}"
     init: true
     command: ["python", "/opt/demo/run-cli-caller.py"]

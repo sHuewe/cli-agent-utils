@@ -14,13 +14,13 @@ validate_peer() {
 }
 
 validate_all() {
-    validate_peer catalog-agent /catalog && validate_peer support-agent /support \
-        && ! cmp -s /caller/catalog-agent.token /caller/support-agent.token
+    validate_peer agent-a /agent-a && validate_peer agent-b /agent-b \
+        && ! cmp -s /caller/agent-a.token /caller/agent-b.token
 }
 
 # Preserve the CA and tokens across ordinary restarts; do not silently
 # replace incomplete or expired material while another container may use it.
-if [ -n "$(ls -A /caller)" ] || [ -n "$(ls -A /catalog)" ] || [ -n "$(ls -A /support)" ]; then
+if [ -n "$(ls -A /caller)" ] || [ -n "$(ls -A /agent-a)" ] || [ -n "$(ls -A /agent-b)" ]; then
     if ! validate_all; then
         echo "Invalid or incomplete demo credentials; stop and run docker compose down -v to rotate." >&2
         exit 1
@@ -64,8 +64,8 @@ EOF
     chown 10001:10001 "$dir/server.key" "$dir/token.txt" "/caller/$name.token"
 }
 
-issue_peer catalog-agent /catalog
-issue_peer support-agent /support
+issue_peer agent-a /agent-a
+issue_peer agent-b /agent-b
 cp "$work/ca.pem" /caller/ca.pem
 chmod 0444 /caller/ca.pem
 validate_all
