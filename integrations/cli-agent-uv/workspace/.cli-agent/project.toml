@@ -1,0 +1,11 @@
+[model]
+provider = "ollama"
+model = "qwen3.5:9b"
+base_url = "http://127.0.0.1:11434"
+timeout = 120
+
+[agent]
+system_prompt = "system_prompt.md"
+
+[ui]
+title = "Demo Product Support"
