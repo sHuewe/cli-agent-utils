@@ -54,7 +54,9 @@ docker compose down
 The Pydantic AI specialist is exposed using `fasta2a.pydantic_ai.agent_to_a2a`.
 The native cli-agent client discovers its card, sends `SendMessage`, accepts
 the resulting `Task`, and extracts its completed text artifact (or polls
-`GetTask` when the task is still pending). Expected answer: conditional
+`GetTask` when the task is still pending). The specialist defines its
+warranty policy using Pydantic AI's `instructions` parameter rather than
+`system_prompt`, because FastA2A passes the incoming request as message history. Expected answer: conditional
 coverage after 18 months, proof of purchase and inspection. The CLI A2A tool
 `a2a__support__ask` is preapproved **by exact name** for this one-shot run.
 

@@ -8,13 +8,15 @@ from unittest.mock import patch
 import httpx
 from pydantic_ai import Agent
 from pydantic_ai.models.test import TestModel
+from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.messages import ModelRequest, ModelResponse, SystemPromptPart, TextPart
 
 from cli_agent.interfaces.a2a_server import create_app, load_card
 from cli_agent.runtime.a2a_client import A2AClient
 from cli_agent.security.network_policy import NetworkConfig
 from cli_agent.settings.a2a_config import A2AAgentConfig, A2ACredential
 from pydantic_caller import request_catalog
-from pydantic_server import build_app
+from pydantic_server import build_app, build_support_agent
 
 TOKEN = "demo-test-token"
 SUPPORT = "https://pydantic-specialist:8443/"
@@ -24,7 +26,17 @@ ANSWER = "Northtrail smoke test answer"
 
 
 async def cli_to_pydantic(*, pending: bool):
-    app = build_app(Agent(TestModel(custom_output_text=ANSWER)), TOKEN.encode())
+    captured_instructions = []
+
+    def reply(messages, info):
+        system_parts = [
+            part.content for message in messages if isinstance(message, ModelRequest)
+            for part in message.parts if isinstance(part, SystemPromptPart)
+        ]
+        captured_instructions.append("\n".join([info.instructions or "", *system_parts]))
+        return ModelResponse(parts=[TextPart(ANSWER)])
+
+    app = build_app(build_support_agent(FunctionModel(reply)), TOKEN.encode())
     real_client = httpx.AsyncClient
     requests = []
 
@@ -59,6 +71,14 @@ async def cli_to_pydantic(*, pending: bool):
             client = A2AClient(selected, identity, NetworkConfig(a2a_allowed_hosts=("pydantic-specialist",)))
             await client.discover()
             assert await client.ask({"message": "Test the support agent"}) == ANSWER
+    # Check what actually arrives at the model, not just what the Agent
+    # stores. FastA2A supplies the initial question as message_history.
+    assert captured_instructions, "The support model was not called"
+    for instructions in captured_instructions:
+        assert "24-month warranty applies to manufacturing defects" in instructions
+        assert "normal wear and accidental damage are excluded" in instructions
+        assert "inspection confirms a manufacturing defect" in instructions
+        assert "proof of purchase" in instructions
     assert requests[0] == "SendMessage" and requests.count("SendMessage") == 1
     assert ("GetTask" in requests) == pending
     print("cli-agent -> FastA2A/Pydantic AI:", ", ".join(requests))

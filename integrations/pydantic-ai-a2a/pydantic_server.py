@@ -46,18 +46,25 @@ def build_app(agent, token: bytes, *, url="https://pydantic-specialist:8443/"):
     return app
 
 
-def create_app():
-    model = OpenAIChatModel(
-        os.environ["MODEL_NAME"],
-        provider=OpenAIProvider(base_url="https://openrouter.ai/api/v1",
-                                api_key=os.environ["OPENROUTER_API_KEY"]),
-    )
-    agent = Agent(model, system_prompt=(
+def build_support_agent(model):
+    # FastA2A supplies the incoming user message as message_history, which
+    # suppresses newly generated system_prompt parts. Agent instructions
+    # are included even when the caller provides history.
+    return Agent(model, instructions=(
         "You answer questions about the fictional Northtrail support policy. "
         "NT-R28 Ridge 28: a 24-month warranty applies to manufacturing defects; "
         "normal wear and accidental damage are excluded. A seam torn at month 18 "
         "can be covered when inspection confirms a manufacturing defect. "
         "The customer must provide proof of purchase and contact support for inspection. "
         "Do not invent exceptions or additional terms."))
+
+
+def create_app():
+    model = OpenAIChatModel(
+        os.environ["MODEL_NAME"],
+        provider=OpenAIProvider(base_url="https://openrouter.ai/api/v1",
+                                api_key=os.environ["OPENROUTER_API_KEY"]),
+    )
+    agent = build_support_agent(model)
     token = Path("/run/server/token.txt").read_bytes().strip()
     return build_app(agent, token)
