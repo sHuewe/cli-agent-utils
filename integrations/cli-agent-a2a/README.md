@@ -8,12 +8,12 @@ proxy or Google ADK is required. The server independently handles knowledge and
 local access, and returns a direct A2A 1.0 Message. Both instances use their
 own model configuration.
 
-Install the [experimental client branch](https://github.com/sHuewe/cli-agent/tree/feature/a2a-client-v1)
-in a Python environment, including the server extra:
+Install the published cli-agent release candidate in a Python environment,
+including the server extra:
 
-    python -m pip install -e ".[a2a]"
+    python -m pip install "shuewe-cli-agent[a2a]==1.1.0rc7"
 
-Run the install in the cli-agent checkout, not in this utils checkout.
+The native client is included in the core package; no source checkout is required.
 The examples below use Windows CMD and the same synthetic knowledge fixture
 as the [Google ADK demo](../google-adk-a2a/README.md). Run from this directory.
 Use actual absolute locations for the example config/workspace placeholders.

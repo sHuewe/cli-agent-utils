@@ -24,6 +24,26 @@ jobs:
       - name: Validate repository contracts
         run: python -m pytest tests/ -q
 
+  compose-contracts:
+    name: Unified Compose / pinned Core contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Validate Compose model
+        working-directory: integrations/cli-agent-docker
+        env:
+          OPENROUTER_API_KEY: dummy-not-a-secret
+        run: |
+          mkdir -p workspace workspace-api
+          docker compose config --quiet
+      - name: Install pinned Core and test dependencies
+        run: python -m pip install "shuewe-cli-agent[web]==1.1.0rc7" "pytest>=9,<10" "PyYAML>=6,<7"
+      - name: Validate integration contracts
+        run: python -m pytest tests/test_docker_demo_config.py tests/test_docker_sandbox_executor.py -q
+
   isolated-package:
     runs-on: ubuntu-latest
     strategy:

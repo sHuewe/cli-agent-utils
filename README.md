@@ -69,9 +69,8 @@ See [architecture, packaging and migration](docs/architecture.md), the [Compose 
 
 ## Integrations
 
-- [Native cli-agent Web UI in Docker Compose](integrations/cli-agent-docker/README.md): experimental local bridge-network deployment with socat and OpenRouter.
+- [Unified cli-agent Docker Compose demo](integrations/cli-agent-docker/README.md): native Web UI, assistant-ui via AG-UI, HTTPS MCP, skills, remote sandbox and security audit with one start command.
 - [Google ADK A2A interoperability demo](integrations/google-adk-a2a/README.md): native remote-agent smoke test and general chat UI using cli-agent as a knowledge specialist.
-
+- [Standalone cli-agent application with uv](integrations/cli-agent-uv/README.md): locked Python dependencies, separate workspace and Windows/Linux launchers without Docker.
 - [Native cli-agent A2A interoperability demo](integrations/cli-agent-a2a/README.md): two cli-agent instances with native delegation and a trace-verified SDK smoke test.
-
 - [Three-agent A2A Compose demo](integrations/cli-agent-a2a/compose-demo/README.md): native Web UI with two TLS-authenticated knowledge specialists on separate bridge networks.

@@ -43,10 +43,12 @@ The UI is the only port published to the host. A2A server ports are not
 published. If port 8765 is already in use, stop the other Web UI demo first
 (the native UI expects its advertised port).
 
-The Dockerfile installs the Core experimental A2A client from a pinned Git
-commit, not the older published release. Override CORE_REF in .env to test
-a later compatible commit; rebuild after changing it. The images require
-Internet access at build time and the agents need access to the model API.
+The Dockerfile installs the published `shuewe-cli-agent[web,a2a]==1.1.0rc7`
+from PyPI, including both native A2A interfaces. No source checkout is needed.
+To use a later compatible release, set `CLI_AGENT_REQUIREMENT` in .env to an
+explicitly pinned package requirement with both extras and rebuild. The previous
+`CORE_REF` override is no longer used. The images require package-index access
+at build time and the agents need access to the model API.
 
 ## Example questions
 

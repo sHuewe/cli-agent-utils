@@ -1,0 +1,6 @@
+# Application-local base config. The launcher passes it explicitly with --config
+# so the demo neither creates nor inherits the user's global config.toml.
+# Application settings are in workspace/.cli-agent/project.toml.
+# Admin policy is always loaded separately by cli-agent.
+[skills]
+enabled = false

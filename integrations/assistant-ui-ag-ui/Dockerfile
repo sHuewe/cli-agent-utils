@@ -29,8 +29,8 @@ ENV NODE_ENV=production \
     CLI_AGENT_API_URL=http://127.0.0.1:8765/ag-ui
 COPY --from=build /work/ui /app
 
-# The localhost binding below is essential when Docker shares the host network.
-# Docker host-network mode ignores -p/ports mappings.
+# The API and Next.js share a private Compose service namespace, not host
+# networking. The API service publishes only this listener on host loopback.
 USER node
 EXPOSE 3000
 CMD ["npm", "run", "start", "--", "-H", "0.0.0.0", "-p", "3000"]

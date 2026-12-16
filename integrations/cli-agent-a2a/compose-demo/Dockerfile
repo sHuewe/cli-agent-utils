@@ -7,12 +7,11 @@ RUN sed -i 's/\r$//' /usr/local/bin/generate-certs \
 ENTRYPOINT ["/usr/local/bin/generate-certs"]
 
 FROM python:3.13-slim AS agent
-ARG CORE_REF=0b7bd477eb53d880605137bfc42ea70d0ba79d86
-# The A2A client is not yet in the published release. Pin the source
-# snapshot; a later commit/tag can be selected explicitly for development.
+ARG CLI_AGENT_REQUIREMENT="shuewe-cli-agent[web,a2a]==1.1.0rc7"
+# Both native A2A endpoints and the Web UI are in the published release.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git socat ca-certificates \
-    && python -m pip install --no-cache-dir "shuewe-cli-agent[web,a2a] @ git+https://github.com/sHuewe/cli-agent.git@${CORE_REF}" \
+    && apt-get install -y --no-install-recommends socat ca-certificates \
+    && python -m pip install --no-cache-dir "${CLI_AGENT_REQUIREMENT}" \
     && rm -rf /var/lib/apt/lists/*
 
 RUN groupadd --gid 10001 agent \

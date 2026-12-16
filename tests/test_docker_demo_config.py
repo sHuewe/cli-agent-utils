@@ -63,7 +63,7 @@ def test_demo_tls_network_and_admin_policy():
     assert mcp["depends_on"]["cert-init"]["condition"] == "service_completed_successfully"
     assert agent["depends_on"]["demo-mcp"]["condition"] == "service_healthy"
 
-    policy = tomllib.loads((DEMO / "admin_config.toml").read_text(encoding="utf-8"))
+    policy = tomllib.loads((DEMO / "admin_config.sandbox.toml").read_text(encoding="utf-8"))
     assert policy["network"]["mcp_allowed_hosts"] == ["demo-mcp"]
     assert policy["network"]["tls_trust"] == [{
         "host": "demo-mcp",
@@ -73,7 +73,7 @@ def test_demo_tls_network_and_admin_policy():
     assert policy["security_audit"]["remote"]["ca_file"] == "/etc/cli-agent/certs/demo-ca.pem"
 
 
-def test_repository_skills_read_only_mount_and_offline_mapping():
+def test_repository_skills_read_only_mount_and_network_mapping():
     import yaml
 
     compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
@@ -87,12 +87,56 @@ def test_repository_skills_read_only_mount_and_offline_mapping():
     assert mount["type"] == "bind" and mount["read_only"] is True
     assert mount["bind"]["create_host_path"] is False
     assert (DEMO / mount["source"] / "table-tennis" / "SKILL.md").is_file()
-    ordinary = tomllib.loads((DEMO / "admin_config.toml").read_text(encoding="utf-8"))
-    assert not ordinary.get("sandbox", {}).get("enabled", False)
     policy = tomllib.loads((DEMO / "admin_config.sandbox.toml").read_text(encoding="utf-8"))["sandbox"]
     assert policy["skills"]["table-tennis"] == "python"
-    assert policy["runtimes"]["python"]["profile"] == "python-offline"
-    assert not policy.get("network_enabled_skills")
-    overlay = yaml.safe_load((DEMO / "compose.sandbox.yaml").read_text(encoding="utf-8"))
-    executor = overlay["services"]["sandbox-executor"]
+    assert policy["runtimes"]["python"]["profile"] == "python"
+    assert policy["code_interpreter"] == "python"
+    assert policy["network_enabled_skills"] == ["table-tennis"]
+    executor = compose["services"]["sandbox-executor"]
     assert all("/opt/cli-agent-utils/skills" not in str(v) for v in executor["volumes"])
+
+
+def test_unified_compose_frontends_and_token_boundary():
+    import yaml
+
+    compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    web, api, ui = (services[name] for name in ("cli-agent", "cli-agent-api", "assistant-ui"))
+    assert not (DEMO / "compose.sandbox.yaml").exists()
+    assert not (DEMO.parent / "assistant-ui-ag-ui" / "compose.yaml").exists()
+    assert api["ports"] == ["127.0.0.1:3000:3000"]
+    assert ui["network_mode"] == "service:cli-agent-api"
+    assert "ports" not in ui and "networks" not in ui
+    assert ui["depends_on"]["cli-agent-api"]["condition"] == "service_healthy"
+    assert api["environment"]["CLI_AGENT_DEMO_MODE"] == "api"
+    assert ui["environment"]["CLI_AGENT_API_TOKEN_FILE"] == "/run/cli-agent-api/token"
+    assert "OPENROUTER_API_KEY" not in ui["environment"]
+    assert "api-auth:/run/cli-agent-api:ro" in ui["volumes"]
+    assert "api-auth:/run/cli-agent-api" in api["volumes"]
+    assert "api-auth:/api-auth" in services["cert-init"]["volumes"]
+    assert not any("api-auth:" in str(v) for v in web["volumes"])
+    assert web["build"] == api["build"]
+    assert web["build"]["args"]["CLI_AGENT_REQUIREMENT"] == services["sandbox-executor"]["build"]["args"]["CLI_AGENT_REQUIREMENT"]
+    for agent in (web, api):
+        assert agent["depends_on"]["sandbox-executor"]["condition"] == "service_healthy"
+        assert agent["build"]["args"]["ADMIN_CONFIG_FILE"] == "admin_config.sandbox.toml"
+        assert any(isinstance(v, dict) and v.get("target") == "/opt/cli-agent-utils/skills" and v["read_only"]
+                   for v in agent["volumes"])
+    workspace = lambda agent: next(v["source"] for v in agent["volumes"] if isinstance(v, dict) and v["target"] == "/workspace")
+    assert workspace(web) != workspace(api)
+    assert [name for name, service in services.items() if any("docker.sock" in str(v) for v in service.get("volumes", []))] == ["sandbox-executor"]
+    assert compose["networks"]["sandbox-net"]["internal"] is True
+
+
+def test_api_token_atomic_rotation(tmp_path):
+    import os
+    import stat
+
+    publish = runpy.run_path(str(DEMO / "start-api.py"))["publish_token"]
+    token = tmp_path / "token"
+    publish("first", token)
+    publish("second", token)
+    assert token.read_text(encoding="ascii") == "second"
+    if os.name == "posix":
+        assert stat.S_IMODE(token.stat().st_mode) == 0o640
+    assert list(tmp_path.iterdir()) == [token]

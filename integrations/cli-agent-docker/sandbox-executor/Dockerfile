@@ -1,6 +1,6 @@
 FROM docker:28-cli AS docker-cli
 FROM python:3.13-slim
-ARG CLI_AGENT_REQUIREMENT="shuewe-cli-agent[web]==1.1.0rc5"
+ARG CLI_AGENT_REQUIREMENT="shuewe-cli-agent[web]==1.1.0rc7"
 COPY --from=docker-cli /usr/local/bin/docker /usr/bin/docker
 RUN python -m pip install --no-cache-dir "${CLI_AGENT_REQUIREMENT}"
 WORKDIR /app

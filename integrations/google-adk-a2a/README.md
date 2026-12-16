@@ -1,7 +1,7 @@
 # Google ADK → cli-agent A2A interoperability demo
 
-Experimental integration against cli-agent [PR #359](https://github.com/sHuewe/cli-agent/pull/359)
-(branch `feature/a2a-server-v1`). The caller uses Google's native
+Experimental integration with the published cli-agent `1.1.0rc7` release candidate
+([A2A implementation PR #359](https://github.com/sHuewe/cli-agent/pull/359)). The caller uses Google's native
 `RemoteA2aAgent` with the official A2A Python SDK 1.x; there is no hand-built
 JSON-RPC client, MCP proxy or dependency on cli-agent's Python internals.
 
@@ -13,10 +13,10 @@ Two modes:
 
 ## 1. Start the server (separate environment)
 
-Use Python 3.13 or a supported Python version. In a checkout of cli-agent's
-A2A branch install `python -m pip install -e ".[a2a]"` (add rag extra if needed).
-Use an existing working cli-agent model config. See
-[server docs](https://github.com/sHuewe/cli-agent/blob/feature/a2a-server-v1/docs/a2a-server.md).
+Use Python 3.13 or a supported Python version. In the separate server environment
+install `python -m pip install "shuewe-cli-agent[a2a]==1.1.0rc7"` (add rag extra if needed).
+No cli-agent source checkout is required. Use an existing working cli-agent
+model config. See [server docs](https://github.com/sHuewe/cli-agent/blob/v1.1.0rc7/docs/a2a-server.md).
 Do not reuse the ADK environment for this installation.
 
 For local testing, use the explicit loopback-only HTTP mode. Generate a

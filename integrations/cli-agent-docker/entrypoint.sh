@@ -24,6 +24,14 @@ python /usr/local/bin/render-config.py /etc/cli-agent/config.toml "$runtime_conf
 # Unavailability is non-fatal: the actual exporter is best effort.
 python /usr/local/bin/wait-for-audit.py
 
+# Run the official API service with a private file-based token handoff.
+if [[ "${CLI_AGENT_DEMO_MODE:-web}" == api ]]; then
+    python /usr/local/bin/start-api.py --config "$runtime_config" --workspace /workspace --port 8765 "$@" &
+    agent_pid=$!
+    wait "$agent_pid"
+    exit
+fi
+
 # Preserve the original Host and Origin by forwarding raw TCP, not HTTP.
 # The browser and the agent must use the same port (8765).
 # Do not pass the model credential to socat.

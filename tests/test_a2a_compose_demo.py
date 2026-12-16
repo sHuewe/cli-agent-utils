@@ -39,6 +39,25 @@ def test_separate_bridge_networks_and_credentials():
     assert "sandbox-executor" not in services
 
 
+def test_published_core_requirement_matches_other_demo_and_defaults():
+    compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
+    requirement = compose["x-agent"]["build"]["args"]["CLI_AGENT_REQUIREMENT"]
+    uv_config = tomllib.loads(
+        (DEMO.parents[1] / "cli-agent-uv/pyproject.toml").read_text(encoding="utf-8")
+    )
+    uv_requirement, = uv_config["project"]["dependencies"]
+    package, version = uv_requirement.rsplit("==", 1)
+    assert package == "shuewe-cli-agent[web]"
+    expected = f"shuewe-cli-agent[web,a2a]=={version}"
+    assert requirement == "${CLI_AGENT_REQUIREMENT:-" + expected + "}"
+    assert f'ARG CLI_AGENT_REQUIREMENT="{expected}"' in (
+        DEMO / "Dockerfile"
+    ).read_text(encoding="utf-8")
+    assert f"# CLI_AGENT_REQUIREMENT={expected}" in (
+        DEMO / ".env.example"
+    ).read_text(encoding="utf-8")
+
+
 def test_policy_card_urls_and_distinct_domains():
     policy = load_toml("admin-caller.toml")
     assert policy["network"]["a2a_allowed_hosts"] == ["catalog-agent", "support-agent"]

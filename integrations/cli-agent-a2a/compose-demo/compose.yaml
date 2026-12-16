@@ -5,7 +5,7 @@ x-agent: &agent
     context: .
     target: agent
     args:
-      CORE_REF: "${CORE_REF:-0b7bd477eb53d880605137bfc42ea70d0ba79d86}"
+      CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web,a2a]==1.1.0rc7}"
   image: cli-agent-a2a-demo:local
   init: true
   environment:
