@@ -71,3 +71,4 @@ See [architecture, packaging and migration](docs/architecture.md), the [Compose 
 
 - [Unified cli-agent Docker Compose demo](integrations/cli-agent-docker/README.md): native Web UI, assistant-ui via AG-UI, HTTPS MCP, skills, remote sandbox and security audit with one start command.
 - [Google ADK A2A interoperability demo](integrations/google-adk-a2a/README.md): native remote-agent smoke test and general chat UI using cli-agent as a knowledge specialist.
+- [Standalone cli-agent application with uv](integrations/cli-agent-uv/README.md): locked Python dependencies, separate workspace and Windows/Linux launchers without Docker.
