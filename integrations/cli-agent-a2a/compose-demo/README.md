@@ -39,8 +39,8 @@ docker compose logs orchestrator
 
 Open http://127.0.0.1:8765/ and enter the Web-UI Access Token printed in the
 orchestrator log (or use http://127.0.0.1:8765/#token=YOUR_TOKEN).
-The UI is the only port published to the host. A2A server ports are not
-published. If port 8765 is already in use, stop the other Web UI demo first
+By default, the orchestrator UI is the only port published to the host.
+A2A server ports are not published. If port 8765 is already in use, stop the other Web UI demo first
 (the native UI expects its advertised port).
 
 The Dockerfile installs the published `shuewe-cli-agent[web,a2a]==1.1.0rc7`
@@ -55,6 +55,47 @@ Hub is rate-limited or a corporate mirror is required, set
 `A2A_BASE_IMAGE_PREFIX` to the trusted registry/repository prefix in `.env`
 (e.g. `public.ecr.aws/docker/library`, used by CI). Both stages retain their
 original Alpine and Python version tags. No override is needed normally.
+
+## Optional specialist Web UIs (debug profile)
+
+For direct tests of each specialist, start the demo with the debug profile:
+
+```cmd
+docker compose --profile debug up --build -d
+```
+
+| Service | Web UI | Workspace (read-only) |
+| --- | --- | --- |
+| `orchestrator` | http://127.0.0.1:8765/ | `workspaces/orchestrator/` |
+| `agent-a-ui` | http://127.0.0.1:8767/ | `workspaces/agent-a/` |
+| `agent-b-ui` | http://127.0.0.1:8768/ | `workspaces/agent-b/` |
+
+Obtain each UI's own Web-UI Access Token from its logs:
+
+```cmd
+docker compose --profile debug logs orchestrator agent-a-ui agent-b-ui
+```
+
+Each optional UI is another native cli-agent instance, with the same specialist
+configuration, admin policy, read-only OS tools and exact same bind-mounted
+workspace as its corresponding A2A server. The knowledge files and
+`.cli-agent/project.toml` / system prompt are not copied. Edit the host
+workspace to change both instances; restart the relevant services if a
+configuration or system prompt was already loaded.
+
+The UI instances have independent conversation histories. They do not expose
+or inspect active A2A sessions, do not mount A2A credentials, and use separate
+bridge networks. As in the orchestrator, the UI itself listens on loopback
+inside its container and is exposed only on the host's loopback at its
+advertised port. The native UI may reject `localhost` as a Host header; use
+the exact 127.0.0.1 addresses above.
+
+The default `docker compose up -d` does not start the debug services. To stop
+only the debug services, keeping the rest of the demo running:
+
+```cmd
+docker compose --profile debug stop agent-a-ui agent-b-ui
+```
 
 ## Adapt this demo to your domain
 
@@ -88,8 +129,17 @@ sets `catalog` and `support` for the supplied example. The Agent Cards'
 display names and the fixed Docker DNS names, certificate SANs and token
 files are independent of these aliases.
 
-After changing aliases, run `docker compose up -d` to recreate the
-orchestrator (no rebuild or certificate rotation required). The offline
+After changing aliases, run `docker compose up -d` to apply the new configuration
+(no rebuild or certificate rotation required). Compose may also recreate the
+specialists. To change only the orchestrator while already-running specialists
+continue uninterrupted, run:
+
+```cmd
+docker compose run --rm --no-deps config-init
+docker compose up -d --no-deps orchestrator
+```
+
+The offline
 one-shot `config-init` service validates the aliases, renders the admin policy
 from `admin-caller.toml`, and publishes it to a dedicated named volume mounted
 read-only in the orchestrator. The startup script renders the user config and
@@ -144,8 +194,8 @@ Cards and uses exact endpoint-bound `a2a.credentials` entries.
 The Web UI uses the existing localhost-only raw TCP relay and its own
 browser access token; the browser-to-local-UI link is HTTP, while **both
 A2A connections and model API calls use HTTPS**. Do not expose this demo
-to the public Internet. The three long-running agent containers run as an unprivileged user with
-read-only root filesystems. The two offline init services write only to their
+to the public Internet. All long-running agent containers, including the optional debug UIs, run as
+an unprivileged user with read-only root filesystems. The two offline init services write only to their
 respective named volumes. No sandbox executor is started.
 
 To verify TLS, discovery, rejected anonymous/wrong-peer token requests and
@@ -159,7 +209,7 @@ This checks transport, not LLM delegation quality. Use the example questions
 for a live end-to-end test.
 
 ```cmd
-docker compose down
+docker compose --profile debug down
 ```
 
 Ordinary restarts reuse valid generated credentials. If cert-init finds
@@ -169,6 +219,6 @@ certificates and tokens, stop the stack and remove its named volumes
 (explicitly destructive to these demo credentials and the generated admin policy):
 
 ```cmd
-docker compose down -v
+docker compose --profile debug down -v
 docker compose up --build -d
 ```
