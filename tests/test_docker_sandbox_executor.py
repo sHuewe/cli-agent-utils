@@ -62,3 +62,52 @@ def test_authorizes_installed_offline_skill_script_snapshot():
     assert not runtime.network_enabled
     assert argv == payload["argv"]
     assert files == {"skill/scripts/tt.py": b"x", "skill/SKILL.md": b"x"}
+
+
+
+@pytest.mark.parametrize("network_enabled", [False, True])
+def test_network_capable_profile_for_skill_script(network_enabled):
+    payload = request()
+    payload.update(profile="python", network_enabled=network_enabled)
+    payload["argv"] = ["/usr/local/bin/python", "-B", "-u",
+                       "/work/skill/scripts/tt.py", "search-club", "--name", "Example Club"]
+    payload["files"] = {"skill/scripts/tt.py": "eA==", "skill/SKILL.md": "eA=="}
+    runtime, argv, files = authorize(payload, IMAGE)
+    assert runtime.image == IMAGE
+    assert runtime.network_enabled is network_enabled
+    assert argv == payload["argv"]
+    assert files["skill/scripts/tt.py"] == b"x"
+
+
+def test_network_capable_profile_allows_generated_code_offline():
+    payload = request()
+    payload["profile"] = "python"
+    runtime, _, _ = authorize(payload, IMAGE)
+    assert runtime.network_enabled is False
+
+
+@pytest.mark.parametrize("network", [True, 1, 0, "true", None])
+def test_network_capable_profile_rejects_network_for_generated_code_and_non_boolean(network):
+    payload = request()
+    payload.update(profile="python", network_enabled=network)
+    with pytest.raises(SandboxError):
+        authorize(payload, IMAGE)
+
+
+def test_offline_profile_rejects_network_even_for_skill_script():
+    payload = request()
+    payload["network_enabled"] = True
+    payload["argv"] = ["/usr/local/bin/python", "-B", "-u", "/work/skill/scripts/tt.py"]
+    payload["files"] = {"skill/scripts/tt.py": "eA=="}
+    with pytest.raises(SandboxError):
+        authorize(payload, IMAGE)
+
+
+@pytest.mark.parametrize("network", [1, 0, "false", None, [], {}])
+def test_skill_script_rejects_non_boolean_network_flag(network):
+    payload = request()
+    payload.update(profile="python", network_enabled=network)
+    payload["argv"] = ["/usr/local/bin/python", "-B", "-u", "/work/skill/scripts/tt.py"]
+    payload["files"] = {"skill/scripts/tt.py": "eA=="}
+    with pytest.raises(SandboxError):
+        authorize(payload, IMAGE)

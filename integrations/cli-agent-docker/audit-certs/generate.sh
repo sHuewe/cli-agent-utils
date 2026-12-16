@@ -4,6 +4,11 @@ umask 077
 
 ca=/ca/demo-ca.pem
 
+# Only the API agent may write its per-process token; assistant-ui receives
+# the volume read-only and has supplementary group 10001.
+chown 10001:10001 /api-auth
+chmod 0750 /api-auth
+
 validate_server() {
     hostname=$1
     cert=$2

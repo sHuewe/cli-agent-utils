@@ -3,6 +3,8 @@
  * client. Auth and networking live on the server, never in browser JavaScript.
  * No event conversion, tool dispatching or cli-agent-specific run protocol.
  */
+import { readFile } from "node:fs/promises";
+
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
@@ -32,10 +34,18 @@ export async function POST(request: Request): Promise<Response> {
 
   const endpoint =
     process.env.CLI_AGENT_API_URL ?? "http://127.0.0.1:8765/ag-ui";
-  const token = process.env.CLI_AGENT_API_TOKEN;
-
-  if (!token) {
-    return new Response("Missing CLI_AGENT_API_TOKEN", { status: 503 });
+  // Read the current token on every request so API recreation needs no manual
+  // copy or proxy restart. If a token file is configured, fail closed on error.
+  let token: string | undefined;
+  try {
+    token = process.env.CLI_AGENT_API_TOKEN_FILE
+      ? (await readFile(process.env.CLI_AGENT_API_TOKEN_FILE, "utf8")).trim()
+      : process.env.CLI_AGENT_API_TOKEN;
+  } catch {
+    return new Response("API token file unavailable", { status: 503 });
+  }
+  if (!token || /[\r\n]/.test(token)) {
+    return new Response("Missing or invalid API token", { status: 503 });
   }
 
   // The integration is intentionally local-only. Avoid leaking the service
@@ -76,6 +86,7 @@ export async function POST(request: Request): Promise<Response> {
       },
       body,
       cache: "no-store",
+      redirect: "error",
       signal: request.signal,
     });
 

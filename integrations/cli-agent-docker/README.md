@@ -1,100 +1,108 @@
-# Native cli-agent Web UI in Docker Compose (experimental)
+# Unified cli-agent Docker Compose demo (experimental)
 
-Single-user local smoke test of the embedded Web UI on Docker's normal bridge
-network. No host networking, no Docker socket, no nested Docker and no sandbox.
-The agent still binds to 127.0.0.1:8765. A second container provides a small
-Streamable HTTP MCP server over HTTPS at https://demo-mcp:8001/mcp.
-All services have independent network namespaces on the Compose bridge.
-A separate OpenTelemetry Collector receives security audit records via HTTPS.
-A one-shot offline initialization service generates a shared demo CA and
-separate server certificates and private keys.
+One single-user local demonstration of the native Web UI, the independent
+assistant-ui AG-UI frontend, HTTPS MCP, OpenRouter model configuration,
+read-only repository skills, remote Python sandbox and HTTPS security audit.
+All services are started by one Compose file; no separate host API or manual
+API token setup is needed.
+
+| Endpoint | Purpose |
+| --- | --- |
+| http://127.0.0.1:8765 | Native cli-agent Web UI; use the browser token in its log |
+| http://127.0.0.1:3000 | Official assistant-ui AG-UI example via a server-side proxy |
+| https://demo-mcp:8001/mcp | Internal demo MCP |
+| https://sandbox-executor:8443/v1/execute | Internal remote sandbox |
+| https://audit-collector:4318/v1/logs | Internal security audit |
 
 ```text
-Browser http://127.0.0.1:8765
-  -> Docker published port 127.0.0.1:8765:8766
-  -> socat 0.0.0.0:8766 (raw TCP)
-  -> cli-agent 127.0.0.1:8765
-       -> Demo MCP https://demo-mcp:8001/mcp
-       -> Audit Collector https://audit-collector:4318/v1/logs
+Browser :8765 -> raw TCP relay -> native cli-agent (loopback)
+Browser :3000 -> assistant-ui -> cli-agent-api (shared private namespace, loopback)
+                                     |
+Both agent instances ----------------+--> OpenRouter
+                                     +--> HTTPS demo MCP
+                                     +--> HTTPS security audit collector
+                                     +--> HTTPS sandbox executor -> isolated Docker job
 ```
 
-The `cli-agent` service owns the UI port mapping. It starts after the MCP
-server passes a hostname-verifying TLS health check. The agent's
-administrator-configured host-specific trust rule permits the demo CA only
-for `demo-mcp`, using exclusive CA trust. The collector continues to use its
-dedicated audit CA configuration.
+The two agent instances use the same administrative configuration and skill
+catalog but separate workspaces and session persistence. Both have read-only
+OS tool access by default. Only the executor receives the Docker socket.
+The API and assistant-ui share a service network namespace, not the host
+network. API port 8765 in that namespace is **not published**; only the
+Next.js port 3000 is mapped to host loopback. The native UI continues to
+use its separate browser token and tab lease.
 
-No workspace or OpenRouter credential is passed to the MCP service. Neither
-the MCP nor the collector port is published to the host. The MCP server
-keeps DNS-rebinding protection enabled, accepts only the expected Host
-header and rejects browser Origin headers. HTTPS authenticates the server,
-not the client; only trusted containers belong on this demo bridge.
-
-The HTTP Host and Origin are not rewritten. Use **127.0.0.1**, not localhost,
-and keep the host port equal to the agent port (8765). The existing browser
-token and tab lease are still required.
+**Local trusted development host only:** the executor has full Docker daemon
+access; network-authorized skill jobs can reach external and internal hosts
+on Docker's bridge. The frontend proxy has no independent browser login;
+its strict fixed Origin/Host checks do not replace authentication for a
+public deployment. Do not attach untrusted containers or expose these ports.
+Docker Engine 28+ or Docker Desktop with Linux containers is required.
 
 ## Start
 
-From this directory, create the workspace (or set WORKSPACE_DIR to an existing
-directory), and supply your own OpenRouter key. On Windows CMD:
+From this directory (Windows CMD; keep your existing .env if present):
 
 ```cmd
 mkdir workspace
+mkdir workspace-api
 copy .env.example .env
 notepad .env
 docker compose up --build
 ```
 
-On Linux/macOS:
+Set OPENROUTER_API_KEY in .env. MODEL_NAME and MODEL_URL default to OpenRouter
+and gpt-oss-120b. On Linux use mkdir -p and cp instead. Newly created demo
+workspaces must be writable by UID/GID 10001 (on Linux, chown only these
+dedicated directories; never recursively change ownership of an existing
+project). Set WORKSPACE_DIR and API_WORKSPACE_DIR to distinct paths if
+using existing workspaces. Do not point both at the same session storage.
 
-```sh
-mkdir -p workspace
-cp .env.example .env
-# Edit .env and set OPENROUTER_API_KEY, or export it in the shell.
-docker compose up --build
-```
+Open both URLs using exactly 127.0.0.1, not localhost. Find the native
+browser token with `docker compose logs cli-agent`. The API service uses
+the pinned Core's build_service/create_app functions, binds to loopback
+and writes its freshly generated service token atomically to a private
+named volume (mode 0640). Only assistant-ui mounts it read-only and reads
+the token server-side per request; the token is not in the browser bundle,
+environment or API startup logs. Its authenticated API health check gates
+frontend startup. No token copying is necessary.
 
-The process runs as UID/GID 10001. On Linux, ensure the selected workspace
-is readable and writable by that identity (e.g. for a newly created dedicated
-demo workspace: `sudo chown 10001:10001 workspace`). Do not recursively change
-ownership of an existing project. Docker Desktop bind-mount permissions depend
-on the host sharing configuration. The workspace mount is writable for
-session persistence; the agent's built-in OS tool is read-only by default.
-Change the Compose command to ["--with-os-write"] only if explicitly desired.
+The assistant-ui proxy preserves standard AG-UI HTTP/SSE with no React
+adapter, rejects non-JSON and foreign/absent origins, restricts the upstream
+to literal loopback, and refuses redirects. The scaffold CLI is pinned but
+the upstream template and transitive npm dependencies are not fully locked.
+Frontend interrupt/approval support depends on the upstream AG-UI client;
+compare it with native UI when testing approvals.
 
-Open http://127.0.0.1:8765/ in your host browser and use the access token printed
-by cli-agent. Alternatively append #token=<printed-token> to that URL.
-The automatic browser launch inside the container is not relied on.
-Stop with Ctrl+C / `docker compose down`.
+## Upgrade from earlier demos
 
-### Upgrade from the shared-network demo
+Stop both old Compose projects **before** switching to this revision
+(they may occupy ports 3000 or 8765). In the old native demo run
+`docker compose -f compose.yaml -f compose.sandbox.yaml down --remove-orphans`;
+in the old assistant-ui directory run `docker compose down`. Do not use
+-v unless deliberately rotating credentials. The new stack reuses the native
+demo project name and existing certificate volumes. Remove obsolete
+SANDBOX_CLI_AGENT_REQUIREMENT and CLI_AGENT_API_TOKEN overrides; use only
+CLI_AGENT_REQUIREMENT for the common pinned Core version. Add the separate
+API workspace directory and start with `docker compose up --build`.
 
-The old audit-only CA signing key was deliberately discarded. To issue both
-server certificates, rotate the three demo TLS volumes once:
+Stop with `docker compose down --remove-orphans`. Existing workspaces and
+credential volumes are retained. For a CRLF shell-script error rebuild;
+shell scripts are normalized at image build time.
 
-```cmd
-docker compose down --remove-orphans -v
-docker compose up --build
-```
+## Smoke tests
 
-This removes the old initialization container and certificate material, not
-the host workspace or `.env`. Use the same Compose project name as before.
+- Ask each frontend a general question and use the demo MCP add tool.
+- Approve and deny an installed network-enabled table-tennis tool call;
+  verify a myTT response and the security audit events.
+- Use general Python code to calculate a value and publish an artifact
+  in the native UI; network access from generated code must fail.
+- Send messages in separate threads and verify session isolation.
+- Review service logs with `docker compose logs -f cli-agent cli-agent-api assistant-ui sandbox-executor audit-collector`.
 
-## Windows checkout troubleshooting
-
-If a container reports `exec /usr/local/bin/generate-demo-certs: no such file or directory`
-(or the same error for `start-cli-agent`), a CRLF shell-script shebang
-may be the cause. The demo's Git attributes enforce LF for shell scripts,
-and both Dockerfiles normalize line endings and check shell syntax during
-the build, even when the checkout uses CRLF. After updating the repository:
-
-```cmd
-docker compose down
-docker compose up --build
-```
-
-There is no need to remove the certificate volumes for this error.
+The separate ADK/A2A and Open WebUI client examples are not Compose setups
+and remain independent integrations; no claim is made that this demo
+covers every Core feature.
 
 ## Demo MCP
 
@@ -164,7 +172,7 @@ and MCP TLS health check receive the public CA read-only. The temporary CA
 signing key is not retained. Existing valid material is reused; missing,
 mismatched or expired certificate material fails closed.
 To rotate the demo certificates, stop the entire stack and remove its named
-volumes (only demo TLS material in this Compose project):
+volumes (demo TLS, sandbox authentication and API-token volumes in this Compose project):
 
 ```sh
 docker compose down -v
@@ -188,7 +196,7 @@ restricted network access, retention and monitoring.
   no image rebuild is required when changing them. The API key remains in
   OPENROUTER_API_KEY, not in the generated file. Project configuration
   can still apply as in normal CLI use.
-- `admin_config.toml`: root-owned policy baked into the image, allows only
+- `admin_config.sandbox.toml`: root-owned policy baked into both agent images, allows only
   openrouter.ai for the model endpoint and the selected credential variable.
   To use a different model host, explicitly update both
   `network.model_allowed_hosts` and the matching `[[model.credentials]]`
@@ -197,16 +205,16 @@ restricted network access, retention and monitoring.
   network or credential permissions automatically. Non-loopback model
   endpoints still require HTTPS. The demo HTTPS MCP is permitted via the exact host allowlist and an exclusive
   `[[network.tls_trust]]` rule for `demo-mcp`; other MCP hosts and web access,
-  sandbox and telemetry are disabled. Rebuild
+  telemetry is disabled; the sandbox is explicitly authorized below. Rebuild
   after editing the admin policy. The remote audit exporter is enabled
   with its existing dedicated `security_audit.remote.ca_file` option.
-- `WORKSPACE_DIR`: host directory mounted at /workspace.
+- `WORKSPACE_DIR` and `API_WORKSPACE_DIR`: separate host directories mounted at /workspace in the native UI and API respectively.
 - The repository `skills/` directory is bind-mounted read-only at
   `/opt/cli-agent-utils/skills` in the agent service. The mounted config
   enables skill discovery from that path. Skills are activated as needed;
-  the ordinary Compose stack does not authorize sandbox script execution.
+  sandbox script execution requires the explicit administrator mappings below.
 - `CLI_AGENT_REQUIREMENT`: optional build override for an explicitly pinned
-  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc5`, which
+  PyPI version. The default is `shuewe-cli-agent[web]==1.1.0rc6`, which
   includes the fixed UI port, host-scoped TLS trust, manual token entry and
   the Web UI/API security-audit initialization fix. No Git
   checkout or source installation is required. Remove any previous Git-based
@@ -243,21 +251,11 @@ boundary. Independent network namespaces do not make a shared bridge safe
 for untrusted services. This HTTPS MCP revision has not been validated with
 a full Docker build and end-to-end MCP call.
 
-## Optional remote Python sandbox (experimental)
+## Remote Python sandbox (experimental)
 
-The normal Compose setup remains unchanged (sandbox disabled, no Docker
-socket). To enable the experimental HTTPS sandbox executor, use the additional
-Compose file. Both the agent and executor install the same published PyPI
-version, `shuewe-cli-agent[web]==1.1.0rc5`, which includes remote sandbox
-support. To select a later compatible version, set
-`SANDBOX_CLI_AGENT_REQUIREMENT=shuewe-cli-agent[web]==<published-version>`
-in .env and rebuild both images. Remove any previous source archive override.
-No Git installation is required; the ordinary demo also installs RC5 from PyPI.
-
-```cmd
-docker compose down
-docker compose -f compose.yaml -f compose.sandbox.yaml up --build
-```
+The HTTPS sandbox executor is part of the default stack. Both agent instances
+and the executor use the same `CLI_AGENT_REQUIREMENT` version from PyPI.
+The old SANDBOX_CLI_AGENT_REQUIREMENT override is no longer used.
 
 The existing MCP/collector certificates and workspace remain intact. A separate
 one-shot initializer creates a sandbox-only CA, server keypair and random
@@ -277,21 +275,51 @@ daemon access read-only. Compromise of the executor can compromise the
 daemon; this is not a production or multi-tenant deployment.
 
 The server resolves its own preloaded `python:3.13-slim` tag to an immutable
-local image ID at startup. Client-supplied image IDs, network grants, extra
-Docker flags and unsupported interpreters are rejected. Only the
-`python-offline` profile is supported in this demo, with at most one
-concurrent execution, 60 seconds, 512 MB RAM, one CPU, 64 PIDs and 64 MB
-per tmpfs mount. The Core's existing Docker isolation and cleanup are
-reused (network none, non-root, read-only root, no mounts, bounded TAR
-transfer). The executor does not expose a generic Docker API. Standard
-library Python only; no extra dependencies. The sandbox admin config
-explicitly maps the repository\u0027s `table-tennis` skill to the same offline Python
-runtime. Skill files are read-only in the agent; the executor receives a
-bounded skill snapshot per call, not the host bind mount. The network grant
-remains disabled, so myTT queries are not supported by this demo.
-Additional skills are discoverable from the mount but need an explicit
-administrator runtime mapping for script execution. Offline describes the
-job, not the HTTPS transfer from the agent.
+local image ID at startup. Client-supplied image IDs, extra Docker flags and
+unsupported interpreters are rejected. The `python` profile supports offline
+and Docker bridge networking; the old `python-offline` profile remains
+strictly offline. Both use the same image and limits: at most one concurrent
+execution, 60 seconds, 512 MB RAM, one CPU, 64 PIDs and 64 MB per tmpfs mount.
+The Core's existing Docker isolation and cleanup are reused (non-root,
+read-only root, no host mounts, bounded TAR transfer). Standard library
+Python only; no extra dependencies.
+
+Skill mapping and per-skill network authorization live exclusively in the
+cli-agent's baked-in `admin_config.sandbox.toml`, just as for local Docker:
+
+```toml
+[sandbox]
+enabled = true
+backend = "remote"
+code_interpreter = "python"
+network_enabled_skills = ["table-tennis"]
+
+[sandbox.skills]
+table-tennis = "python"
+```
+
+The existing `sandbox.runtimes.python` maps to the executor's `python` profile.
+This snippet is illustrative; do not replace the other required config tables.
+The cli-agent requires exact-tool approval for network-enabled installed
+script calls (including offline calculations for that skill) and disallows
+generated code for the network-enabled skill. General generated Python
+remains offline. Remove the skill from `network_enabled_skills` and rebuild
+the agent to return it to offline execution without changing the mapping.
+
+The executor validates the requested network mode against its profile policy
+and rejects network-enabled generated main.py executions. It does not maintain
+a second skill allowlist. It trusts the authenticated cli-agent for installed
+script provenance and approvals; a script path is not a proof of provenance.
+Keep its bearer credential private. Docker bridge networking is not a
+destination allowlist: enabled scripts can access reachable external and
+internal hosts. The agent's model/MCP/web allowlists do not govern that
+traffic; use external egress restrictions as appropriate.
+
+Skill files are read-only in the agent; the executor receives a bounded
+skill snapshot per call, not the host bind mount. Additional skills are
+discoverable from the mount but need an explicit administrator runtime mapping
+and, if necessary, a network grant. Offline describes the job, not the
+HTTPS transfer from the agent.
 
 Try in the Web UI: "Use agent__execute_code with Python to calculate
 sum(range(1001)) and save the result to /output/result.txt. Publish the
@@ -299,7 +327,7 @@ artifact for download." The expected number is 500500. Observe the service
 and security logs with:
 
 ```cmd
-docker compose -f compose.yaml -f compose.sandbox.yaml logs -f sandbox-executor cli-agent audit-collector
+docker compose logs -f sandbox-executor cli-agent audit-collector
 ```
 
 To exercise an installed skill, ask in a fresh session: "Aktiviere den
@@ -307,18 +335,23 @@ Skill table-tennis und berechne mit dessen installiertem Skript die
 Siegwahrscheinlichkeit für TTR 1200 gegen 1300." Check the tool trace for
 `skill__table-tennis__execute_script` (or its configured typed binding, if
 one is configured), with `scripts/tt.py` and the `win-probability` command.
-The expected probability is below 50 percent for the lower-rated player; no extra approval
-is required for offline execution. Do not expect live myTT queries to work.
+The expected probability is about 17.73 percent. Approve the installed-script
+tool when prompted; the network grant is per skill, not per subcommand.
+Then try "Aktiviere table-tennis und suche mit dem installierten Skript den
+Verein FC Pech in myTT." Approve the call and inspect its actual tool result.
+Live access depends on Docker networking and the external service.
+Verify separately that a general agent__execute_code HTTPS request fails
+because its job remains offline.
 Keep the checked-out skill tree free of local caches, hidden files or links
 that the Core rejects when creating the skill snapshot.
 
-The overlay builds a separate agent image using `admin_config.sandbox.toml`.
+Both agent images use `admin_config.sandbox.toml`.
 If using a custom model host, apply your administrative allowlist changes to
-that file as well. Project settings and model environment variables still work.
+that file. Project settings and model environment variables still work.
 To stop the experiment (preserve the certificates):
 
 ```cmd
-docker compose -f compose.yaml -f compose.sandbox.yaml down --remove-orphans
+docker compose down --remove-orphans
 ```
 
 To rotate only sandbox certificates/authentication, stop the stack first,
@@ -330,4 +363,5 @@ docker volume rm cli-agent-docker_sandbox-ca cli-agent-docker_sandbox-server-tls
 ```
 
 Do not remove the ordinary audit or MCP TLS volumes for this migration.
-The new executor has not been validated with an actual Docker daemon in this PR.
+The previous sandbox-only setup was tested by the maintainer. The combined
+stack has not yet been built and tested end-to-end.
