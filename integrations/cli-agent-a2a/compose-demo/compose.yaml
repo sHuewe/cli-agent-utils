@@ -5,6 +5,7 @@ x-agent: &agent
     context: .
     target: agent
     args:
+      A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
       CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web,a2a]==1.1.0rc7}"
   image: cli-agent-a2a-demo:local
   init: true
@@ -23,6 +24,8 @@ services:
     build:
       context: .
       target: cert-init
+      args:
+        A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
     image: cli-agent-a2a-certs:local
     network_mode: none
     read_only: true
@@ -33,41 +36,41 @@ services:
     security_opt: ["no-new-privileges:true"]
     volumes:
       - caller-credentials:/caller
-      - catalog-tls:/catalog
-      - support-tls:/support
+      - agent-a-tls:/agent-a
+      - agent-b-tls:/agent-b
 
-  catalog-agent:
+  agent-a:
     <<: *agent
-    command: ["catalog"]
-    networks: [catalog-net]
+    command: ["agent-a"]
+    networks: [agent-a-net]
     depends_on:
       cert-init:
         condition: service_completed_successfully
     volumes:
-      - catalog-tls:/run/a2a:ro
+      - agent-a-tls:/run/a2a:ro
       - ./admin-specialist.toml:/etc/cli-agent/admin_config.toml:ro
-      - ./cards/catalog.toml:/etc/cli-agent/card.toml:ro
-      - ./workspaces/catalog:/workspace:ro
+      - ./cards/agent-a.toml:/etc/cli-agent/card.toml:ro
+      - ./workspaces/agent-a:/workspace:ro
     healthcheck:
-      test: ["CMD", "python", "/opt/demo/healthcheck.py", "catalog-agent"]
+      test: ["CMD", "python", "/opt/demo/healthcheck.py", "agent-a"]
       interval: 3s
       timeout: 5s
       retries: 20
 
-  support-agent:
+  agent-b:
     <<: *agent
-    command: ["support"]
-    networks: [support-net]
+    command: ["agent-b"]
+    networks: [agent-b-net]
     depends_on:
       cert-init:
         condition: service_completed_successfully
     volumes:
-      - support-tls:/run/a2a:ro
+      - agent-b-tls:/run/a2a:ro
       - ./admin-specialist.toml:/etc/cli-agent/admin_config.toml:ro
-      - ./cards/support.toml:/etc/cli-agent/card.toml:ro
-      - ./workspaces/support:/workspace:ro
+      - ./cards/agent-b.toml:/etc/cli-agent/card.toml:ro
+      - ./workspaces/agent-b:/workspace:ro
     healthcheck:
-      test: ["CMD", "python", "/opt/demo/healthcheck.py", "support-agent"]
+      test: ["CMD", "python", "/opt/demo/healthcheck.py", "agent-b"]
       interval: 3s
       timeout: 5s
       retries: 20
@@ -75,14 +78,14 @@ services:
   orchestrator:
     <<: *agent
     command: ["orchestrator"]
-    networks: [catalog-net, support-net]
+    networks: [agent-a-net, agent-b-net]
     ports:
       - "127.0.0.1:8765:8766"
     depends_on:
-      catalog-agent:
+      agent-a:
         condition: service_healthy
         restart: true
-      support-agent:
+      agent-b:
         condition: service_healthy
         restart: true
       cert-init:
@@ -98,12 +101,12 @@ services:
       retries: 20
 
 networks:
-  catalog-net:
+  agent-a-net:
     driver: bridge
-  support-net:
+  agent-b-net:
     driver: bridge
 
 volumes:
   caller-credentials:
-  catalog-tls:
-  support-tls:
+  agent-a-tls:
+  agent-b-tls:

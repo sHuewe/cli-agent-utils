@@ -14,12 +14,12 @@ from cli_agent.settings.a2a_config import A2AAgentConfig, resolve_a2a_agents
 async def main():
     admin = load_admin_config()
     tokens = {
-        name: Path(f"/run/a2a/{name}-agent.token").read_text(encoding="ascii").strip()
-        for name in ("catalog", "support")
+        name: Path(f"/run/a2a/{name}.token").read_text(encoding="ascii").strip()
+        for name in ("agent-a", "agent-b")
     }
-    assert tokens["catalog"] != tokens["support"]
+    assert tokens["agent-a"] != tokens["agent-b"]
     assert not Path("/run/a2a/server.key").exists()
-    selected = tuple(A2AAgentConfig(name, f"https://{name}-agent:8443/.well-known/agent-card.json")
+    selected = tuple(A2AAgentConfig(name, f"https://{name}:8443/.well-known/agent-card.json")
                      for name in tokens)
     for selection, credential in resolve_a2a_agents(selected, admin.a2a_credentials, admin.network):
         assert credential is not None
@@ -33,7 +33,7 @@ async def main():
             headers = {"A2A-Version": "1.0"}
             response = await client.post(credential.url, json=rpc, headers=headers)
             assert response.status_code == 401
-            wrong = tokens["support" if selection.name == "catalog" else "catalog"]
+            wrong = tokens["agent-b" if selection.name == "agent-a" else "agent-a"]
             response = await client.post(credential.url, json=rpc,
                                          headers={**headers, "Authorization": "Bearer " + wrong})
             assert response.status_code == 401

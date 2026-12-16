@@ -1,4 +1,5 @@
-FROM alpine:3.22 AS cert-init
+ARG A2A_BASE_IMAGE_PREFIX=docker.io/library
+FROM ${A2A_BASE_IMAGE_PREFIX}/alpine:3.22 AS cert-init
 RUN apk add --no-cache openssl
 COPY generate-certs.sh /usr/local/bin/generate-certs
 RUN sed -i 's/\r$//' /usr/local/bin/generate-certs \
@@ -6,7 +7,7 @@ RUN sed -i 's/\r$//' /usr/local/bin/generate-certs \
     && /bin/sh -n /usr/local/bin/generate-certs
 ENTRYPOINT ["/usr/local/bin/generate-certs"]
 
-FROM python:3.13-slim AS agent
+FROM ${A2A_BASE_IMAGE_PREFIX}/python:3.13-slim AS agent
 ARG CLI_AGENT_REQUIREMENT="shuewe-cli-agent[web,a2a]==1.1.0rc7"
 # Both native A2A endpoints and the Web UI are in the published release.
 RUN apt-get update \

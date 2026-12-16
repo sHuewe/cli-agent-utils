@@ -1,12 +1,12 @@
-# Three-agent A2A Docker Compose demo
+# Reusable three-agent A2A Docker Compose demo
 
 Three independent cli-agent containers demonstrate native A2A delegation, with
 no sandbox, Docker socket, ADK, external MCP service, or shared network
 namespace. The example uses fictional Northtrail data.
 
 - **orchestrator**: native Web UI, general coordinator; no OS workspace tools.
-- **catalog-agent**: product prices, capacity, weight and features.
-- **support-agent**: warranty, returns, repair and service policies.
+- **agent-a**: first specialist (example: product prices, capacity, weight and features).
+- **agent-b**: second specialist (example: warranty, returns, repair and service policies).
 
 Each specialist has its own read-only workspace and `--with-os-read`. The
 only explicitly preapproved local tools are `os__read_file` and
@@ -50,7 +50,42 @@ explicitly pinned package requirement with both extras and rebuild. The previous
 `CORE_REF` override is no longer used. The images require package-index access
 at build time and the agents need access to the model API.
 
-## Example questions
+The default base images are Docker Official Images on Docker Hub. If Docker
+Hub is rate-limited or a corporate mirror is required, set
+`A2A_BASE_IMAGE_PREFIX` to the trusted registry/repository prefix in `.env`
+(e.g. `public.ecr.aws/docker/library`, used by CI). Both stages retain their
+original Alpine and Python version tags. No override is needed normally.
+
+## Adapt this demo to your domain
+
+Copy this entire directory into your project. The Docker and A2A infrastructure
+uses fixed technical identities `agent-a` and `agent-b`; these are independent
+of the names and skills exposed by the Agent Cards.
+
+| File or directory | What to customize |
+| --- | --- |
+| `cards/agent-a.toml`, `cards/agent-b.toml` | Domain-specific agent names, descriptions, skills and examples |
+| `workspaces/agent-a/`, `workspaces/agent-b/` | Domain-specific knowledge files and `.cli-agent/system.md` instructions |
+| `workspaces/orchestrator/` | Optional coordinator-specific context; empty by default |
+| `.env` | Model and API key for the existing OpenRouter setup |
+
+Replace the example knowledge and make the specialist system prompts refer to
+the new files. Keep the workspace-local `.cli-agent/project.toml` if you want to
+load those prompts. The general orchestrator discovers capabilities from the
+Agent Cards and delegates with `a2a__agent-a__ask` and `a2a__agent-b__ask`.
+No infrastructure edits or machine-wide admin policy are needed to change
+the domain. There is deliberately no dynamic agent-count configuration.
+
+For a different model provider, see the model and admin policy notes above.
+Adjust this README's example questions for your own domain.
+
+If you have the previous version of this demo with `catalog-agent` and
+`support-agent`, first run `docker compose down -v` **with the old Compose
+file**, before switching to the new version. This deletes the old demo TLS
+credentials and tokens; the read-only example workspaces are unaffected.
+The new DNS identities need newly generated certificates.
+
+## Example questions (Northtrail fixture)
 
 1. **Catalog only:** Welche Rucksäcke kosten weniger als 100 Euro und wie
    viel wiegen sie? Expected: Ridge 18 and Ridge 28.
@@ -76,7 +111,7 @@ to the respective specialist. No host networking and no
 `network_mode: service:...`. Specialists have no shared network with one
 another. Each can reach the external model provider. A one-shot offline
 `cert-init` service creates an ephemeral demo CA and individual leaf
-certificates with DNS SANs catalog-agent and support-agent. It also
+certificates with DNS SANs `agent-a` and `agent-b`. It also
 generates independent bearer tokens. Only the public CA and respective
 tokens are mounted in the orchestrator; each specialist receives only
 its own leaf key, certificate, CA and token. No CA signing key persists.
@@ -103,7 +138,9 @@ for a live end-to-end test.
 docker compose down
 ```
 
-Ordinary restarts reuse valid generated credentials. To rotate the CA,
+Ordinary restarts reuse valid generated credentials. If cert-init finds
+incomplete, mismatched or expired credentials, it fails rather than silently
+replacing credentials while another service may still be using them. To rotate the CA,
 certificates and tokens, stop the stack and remove its named volumes
 (explicitly destructive to these demo credentials):
 

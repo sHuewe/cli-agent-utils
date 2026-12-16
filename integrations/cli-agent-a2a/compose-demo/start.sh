@@ -2,24 +2,24 @@
 set -euo pipefail
 umask 077
 
-role=${1:?Specify orchestrator, catalog or support}
+role=${1:?Specify orchestrator, agent-a or agent-b}
 runtime_config=$(mktemp /tmp/a2a-config.XXXXXXXX)
 case "$role" in
-    catalog|support)
+    agent-a|agent-b)
         python /opt/demo/render-config.py /opt/demo/specialist.toml "$runtime_config"
         exec cli-agent-a2a-server \
             --config "$runtime_config" --workspace /workspace \
             --card /etc/cli-agent/card.toml --with-os-read \
             --approve-tool os__read_file --approve-tool os__list_files \
             --host 0.0.0.0 --port 8443 \
-            --public-url "https://$role-agent:8443/a2a" \
+            --public-url "https://$role:8443/a2a" \
             --tls-cert /run/a2a/server.crt --tls-key /run/a2a/server.key \
             --token-file /run/a2a/token.txt
         ;;
     orchestrator)
         python /opt/demo/render-config.py /opt/demo/caller.toml "$runtime_config"
-        export CATALOG_A2A_TOKEN="$(cat /run/a2a/catalog-agent.token)"
-        export SUPPORT_A2A_TOKEN="$(cat /run/a2a/support-agent.token)"
+        export AGENT_A_A2A_TOKEN="$(cat /run/a2a/agent-a.token)"
+        export AGENT_B_A2A_TOKEN="$(cat /run/a2a/agent-b.token)"
         ;;
     *)
         echo "Unknown demo role" >&2
@@ -42,7 +42,7 @@ trap 'exit 130' INT
 
 # Relay only the native UI on the host's loopback; preserve Host and Origin.
 # No model or A2A credential is passed to the relay.
-env -u OPENROUTER_API_KEY -u CATALOG_A2A_TOKEN -u SUPPORT_A2A_TOKEN \
+env -u OPENROUTER_API_KEY -u AGENT_A_A2A_TOKEN -u AGENT_B_A2A_TOKEN \
     socat TCP-LISTEN:8766,bind=0.0.0.0,reuseaddr,fork TCP:127.0.0.1:8765 &
 relay_pid=$!
 cli-agent --config "$runtime_config" --workspace /workspace \
