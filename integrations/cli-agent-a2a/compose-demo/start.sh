@@ -3,9 +3,9 @@ set -euo pipefail
 umask 077
 
 role=${1:?Specify orchestrator, agent-a or agent-b}
-runtime_config=$(mktemp /tmp/a2a-config.XXXXXXXX)
 case "$role" in
     agent-a|agent-b)
+        runtime_config=$(mktemp /tmp/a2a-config.XXXXXXXX)
         python /opt/demo/render-config.py /opt/demo/specialist.toml "$runtime_config"
         exec cli-agent-a2a-server \
             --config "$runtime_config" --workspace /workspace \
@@ -17,6 +17,8 @@ case "$role" in
             --token-file /run/a2a/token.txt
         ;;
     orchestrator)
+        # Private tmpfs; the transport smoke checks the actual runtime config.
+        runtime_config=/home/agent/a2a-caller.toml
         python /opt/demo/render-config.py /opt/demo/caller.toml "$runtime_config"
         export AGENT_A_A2A_TOKEN="$(cat /run/a2a/agent-a.token)"
         export AGENT_B_A2A_TOKEN="$(cat /run/a2a/agent-b.token)"

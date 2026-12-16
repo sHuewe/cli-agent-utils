@@ -15,13 +15,13 @@ ca_file = "/run/a2a/ca.pem"
 include_default_cas = false
 
 [[a2a.credentials]]
-name = "agent-a"
+name = "${AGENT_A_NAME}"
 url = "https://agent-a:8443/a2a"
 [a2a.credentials.from_env.authentication]
 bearer = "AGENT_A_A2A_TOKEN"
 
 [[a2a.credentials]]
-name = "agent-b"
+name = "${AGENT_B_NAME}"
 url = "https://agent-b:8443/a2a"
 [a2a.credentials.from_env.authentication]
 bearer = "AGENT_B_A2A_TOKEN"

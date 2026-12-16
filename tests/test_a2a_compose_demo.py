@@ -1,12 +1,18 @@
 from pathlib import Path
 import runpy
+import stat
+import tempfile
 import tomllib
 
 import pytest
 import yaml
 
 DEMO = Path(__file__).resolve().parents[1] / "integrations/cli-agent-a2a/compose-demo"
-render = runpy.run_path(str(DEMO / "render-config.py"))["render"]
+renderer = runpy.run_path(str(DEMO / "render-config.py"))
+render = renderer["render"]
+validate_admin_bindings = renderer["validate_admin_bindings"]
+render_admin = renderer["render_admin"]
+write_admin = renderer["write_admin"]
 
 
 def load_toml(name):
@@ -16,7 +22,7 @@ def load_toml(name):
 def test_separate_bridge_networks_and_credentials():
     compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
     services = compose["services"]
-    assert set(services) == {"cert-init", "agent-a", "agent-b", "orchestrator"}
+    assert set(services) == {"cert-init", "config-init", "agent-a", "agent-b", "orchestrator"}
     cert_init = services["cert-init"]
     assert cert_init["network_mode"] == "none"
     assert set(cert_init["volumes"]) == {
@@ -28,9 +34,25 @@ def test_separate_bridge_networks_and_credentials():
     assert "network_mode" not in caller
     assert "caller-credentials:/run/a2a:ro" in caller["volumes"]
     assert "./workspaces/orchestrator:/workspace:ro" in caller["volumes"]
+    init = services["config-init"]
+    assert init["network_mode"] == "none"
+    assert init["read_only"]
+    assert init["cap_drop"] == ["ALL"]
+    assert set(init["environment"]) == {"AGENT_A_NAME", "AGENT_B_NAME"}
+    assert set(init["volumes"]) == {
+        "caller-admin:/out", "./admin-caller.toml:/opt/demo/admin-caller.toml:ro"
+    }
+    assert caller["depends_on"]["config-init"]["condition"] == "service_completed_successfully"
+    assert "caller-admin:/etc/cli-agent:ro" in caller["volumes"]
+    assert caller["read_only"]
+    assert caller["environment"]["AGENT_A_NAME"] == "${AGENT_A_NAME:-agent-a}"
+    assert caller["environment"]["AGENT_B_NAME"] == "${AGENT_B_NAME:-agent-b}"
     for specialist in ("agent-a", "agent-b"):
         server = services[specialist]
         assert server["command"] == [specialist]
+        assert "AGENT_A_NAME" not in server["environment"]
+        assert "AGENT_B_NAME" not in server["environment"]
+        assert not any("caller-admin" in mount for mount in server["volumes"])
         assert server["healthcheck"]["test"][-1] == specialist
         assert f"./cards/{specialist}.toml:/etc/cli-agent/card.toml:ro" in server["volumes"]
         assert server["networks"] == [specialist + "-net"]
@@ -65,8 +87,13 @@ def test_published_core_requirement_matches_other_demo_and_defaults():
     ).read_text(encoding="utf-8")
 
 
+def render_admin_policy(agent_a_name="agent-a", agent_b_name="agent-b"):
+    template = (DEMO / "admin-caller.toml").read_text(encoding="utf-8")
+    return tomllib.loads(render_admin(template, agent_a_name, agent_b_name))
+
+
 def test_policy_card_urls_and_distinct_domains():
-    policy = load_toml("admin-caller.toml")
+    policy = render_admin_policy()
     assert policy["network"]["a2a_allowed_hosts"] == ["agent-a", "agent-b"]
     assert policy["sandbox"]["enabled"] is False
     specialist = load_toml("admin-specialist.toml")
@@ -78,15 +105,16 @@ def test_policy_card_urls_and_distinct_domains():
     assert len(config["a2a_agents"]) == len(policy["a2a"]["credentials"]) == len(
         policy["network"]["tls_trust"]
     ) == 2
-    for entry, credential, trust in zip(config["a2a_agents"], policy["a2a"]["credentials"],
-                                        policy["network"]["tls_trust"]):
-        host = entry["name"]
+    for host, entry, credential, trust in zip(
+        ("agent-a", "agent-b"), config["a2a_agents"], policy["a2a"]["credentials"],
+        policy["network"]["tls_trust"], strict=True
+    ):
         assert credential["name"] == entry["name"]
         assert entry["card_url"] == f"https://{host}:8443/.well-known/agent-card.json"
         assert credential["url"] == f"https://{host}:8443/a2a"
-        assert credential["from_env"]["authentication"]["bearer"] == entry["name"].upper().replace("-", "_") + "_A2A_TOKEN"
+        assert credential["from_env"]["authentication"]["bearer"] == host.upper().replace("-", "_") + "_A2A_TOKEN"
         assert trust == {"host": host, "ca_file": "/run/a2a/ca.pem", "include_default_cas": False}
-        assert load_toml(f"cards/{entry['name']}.toml")["skills"]
+        assert load_toml(f"cards/{host}.toml")["skills"]
     assert (DEMO / "workspaces/agent-a/catalog.md").is_file()
     assert (DEMO / "workspaces/agent-b/support-policy.md").is_file()
     assert not list((DEMO / "workspaces/orchestrator").glob("*.md"))
@@ -131,3 +159,57 @@ def test_base_image_prefix_is_configurable_for_both_build_stages():
     assert dockerfile.startswith("ARG A2A_BASE_IMAGE_PREFIX=docker.io/library\n")
     assert "FROM ${A2A_BASE_IMAGE_PREFIX}/alpine:3.22 AS cert-init" in dockerfile
     assert "FROM ${A2A_BASE_IMAGE_PREFIX}/python:3.13-slim AS agent" in dockerfile
+
+
+def test_custom_aliases_only_change_tool_identity():
+    template = (DEMO / "caller.toml").read_text(encoding="utf-8")
+    # Include swapped technical names to ensure URL/token binding stays slot-based.
+    for agent_a_name, agent_b_name in (("requirements", "architecture"), ("agent-b", "agent-a")):
+        policy = render_admin_policy(agent_a_name, agent_b_name)
+        config = tomllib.loads(render(template, "model", agent_a_name, agent_b_name))
+        assert policy["network"] == render_admin_policy()["network"]
+        validate_admin_bindings(config, policy)
+        with pytest.raises(ValueError):
+            validate_admin_bindings(config, render_admin_policy())
+        for host, name, entry, credential in zip(
+            ("agent-a", "agent-b"), (agent_a_name, agent_b_name),
+            config["a2a_agents"], policy["a2a"]["credentials"], strict=True
+        ):
+            assert entry["name"] == credential["name"] == name
+            assert entry["card_url"] == f"https://{host}:8443/.well-known/agent-card.json"
+            assert credential["url"] == f"https://{host}:8443/a2a"
+            assert credential["from_env"]["authentication"]["bearer"] == host.upper().replace("-", "_") + "_A2A_TOKEN"
+
+
+def test_invalid_or_duplicate_aliases_are_rejected():
+    template = (DEMO / "caller.toml").read_text(encoding="utf-8")
+    for a, b in (("same", "same"), ("Uppercase", "other"), ("1agent", "other"),
+                 ("agent with space", "other"), ("a" * 41, "other"),
+                 ('a"\\n[network]', "other"), ("valid", "")):
+        with pytest.raises(ValueError):
+            render(template, "model", a, b)
+        with pytest.raises(ValueError):
+            render_admin((DEMO / "admin-caller.toml").read_text(encoding="utf-8"), a, b)
+    # Model values containing placeholder-like text are not rewritten.
+    name = '${AGENT_A_NAME}'
+    config = tomllib.loads(render(template, name, "requirements", "architecture"))
+    assert config["model"]["model"] == name
+
+
+def test_admin_policy_is_reused_and_atomically_replaced():
+    template = (DEMO / "admin-caller.toml").read_text(encoding="utf-8")
+    default = render_admin(template, "agent-a", "agent-b")
+    customized = render_admin(template, "requirements", "architecture")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "admin_config.toml"
+        write_admin(path, default)
+        assert path.read_text(encoding="utf-8") == default
+        assert stat.S_IMODE(path.stat().st_mode) == 0o444
+        first = path.stat()
+        write_admin(path, default)
+        assert path.stat().st_ino == first.st_ino
+        assert path.stat().st_mtime_ns == first.st_mtime_ns
+        write_admin(path, customized)
+        assert path.read_text(encoding="utf-8") == customized
+        assert stat.S_IMODE(path.stat().st_mode) == 0o444
+        assert list(Path(directory).iterdir()) == [path]

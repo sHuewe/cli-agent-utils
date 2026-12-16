@@ -18,11 +18,11 @@ enabled = false
 title = "A2A Demo"
 
 [[a2a_agents]]
-name = "agent-a"
+name = "${AGENT_A_NAME}"
 card_url = "https://agent-a:8443/.well-known/agent-card.json"
 timeout_seconds = 660
 
 [[a2a_agents]]
-name = "agent-b"
+name = "${AGENT_B_NAME}"
 card_url = "https://agent-b:8443/.well-known/agent-card.json"
 timeout_seconds = 660
