@@ -16,7 +16,3 @@ flow/okf/**/state/fine/
 
 # Checkpoints from the experimental simple doctrine flow (source-derived JSON)
 /flow/okf/flow_okf_from_doctrine_simple/state/
-
-# Keep generated secrets and sessions from the former uv demo ignored after migration.
-/integrations/cli-agent-uv/.env
-/integrations/cli-agent-uv/workspace/.cli-agent/sessions/

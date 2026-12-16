@@ -45,6 +45,10 @@ def test_published_core_requirement_matches_other_demo_and_defaults():
     standalone_requirement, = (
         DEMO.parents[1] / "cli-agent-standalone/requirements.txt"
     ).read_text(encoding="utf-8").splitlines()
+    uv_config = tomllib.loads(
+        (DEMO.parents[1] / "cli-agent-uv/pyproject.toml").read_text(encoding="utf-8")
+    )
+    assert uv_config["project"]["dependencies"] == [standalone_requirement]
     package, version = standalone_requirement.rsplit("==", 1)
     assert package == "shuewe-cli-agent[web]"
     expected = f"shuewe-cli-agent[web,a2a]=={version}"

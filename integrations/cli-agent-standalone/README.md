@@ -173,7 +173,6 @@ required. To rebuild a clean environment or change the Python interpreter,
 stop the application, delete only its local `.venv/`, and start again.
 Do not copy the virtual environment between computers.
 
-If you used the previous `integrations/cli-agent-uv` demo, use the new
-`integrations/cli-agent-standalone` directory and let the launcher create a new
-environment. The old generated environment can be removed separately; do not
-copy it to the new directory. Preserve any local workspace changes you need.
+For a shared, reproducible lockfile with pinned versions and artifact URLs, see
+the separate [standalone uv demo](../cli-agent-uv/README.md). Each demo has its
+own virtual environment; do not copy it between the two directories.
