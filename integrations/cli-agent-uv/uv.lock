@@ -127,7 +127,7 @@ dependencies = [
 ]
 
 [package.metadata]
-requires-dist = [{ name = "shuewe-cli-agent", extras = ["web"], specifier = "==1.1.0rc6" }]
+requires-dist = [{ name = "shuewe-cli-agent", extras = ["web"], specifier = "==1.1.0rc7" }]
 
 [[package]]
 name = "click"
@@ -704,7 +704,7 @@ wheels = [
 
 [[package]]
 name = "shuewe-cli-agent"
-version = "1.1.0rc6"
+version = "1.1.0rc7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "certifi" },
@@ -718,9 +718,9 @@ dependencies = [
     { name = "pyyaml" },
     { name = "trafilatura" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/1f/d6/834e08abd68b57e8adf2ed8a9c52c4902d446f8cc3ea4c293b2fe8eb2e96/shuewe_cli_agent-1.1.0rc6.tar.gz", hash = "sha256:eb05487ed3d470dce866f8847cfb760024e3469b8196a78ed8a306a55d3f0ef6", size = 1716626, upload-time = "2026-12-15T15:11:52.389Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ea/ab/d95557039b2615a5c10fa481976b2be1a4167bfd9117a27184951a3be386/shuewe_cli_agent-1.1.0rc7.tar.gz", hash = "sha256:7563726b0dbe268748041578e780760c5facc60e672f7071b791072a1f853f64", size = 1731433, upload-time = "2026-12-16T10:25:14.953Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/9b/25/8cf0bc60faa183b5bf4d388da29ca02efaa251d4ee553e3f351e29281a8b/shuewe_cli_agent-1.1.0rc6-py3-none-any.whl", hash = "sha256:aa6b81ba62b5932fc3b103957e3c0c80c78a9e5c7f10df8dcffc6930a6dcd5ae", size = 646428, upload-time = "2026-12-15T15:11:51.202Z" },
+    { url = "https://files.pythonhosted.org/packages/23/b1/5a35f066f610dd731108ec3abb23f652959e3d3d2fac5ab57d9f65bd4c7c/shuewe_cli_agent-1.1.0rc7-py3-none-any.whl", hash = "sha256:5658e0f101c99692d3582c5c2d471a176166d5c2326073a95a2395cc39ad5ee1", size = 654824, upload-time = "2026-12-16T10:25:13.468Z" },
 ]
 
 [package.optional-dependencies]

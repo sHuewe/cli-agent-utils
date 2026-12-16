@@ -40,7 +40,7 @@ jobs:
           mkdir -p workspace workspace-api
           docker compose config --quiet
       - name: Install pinned Core and test dependencies
-        run: python -m pip install "shuewe-cli-agent[web]==1.1.0rc6" "pytest>=9,<10" "PyYAML>=6,<7"
+        run: python -m pip install "shuewe-cli-agent[web]==1.1.0rc7" "pytest>=9,<10" "PyYAML>=6,<7"
       - name: Validate integration contracts
         run: python -m pytest tests/test_docker_demo_config.py tests/test_docker_sandbox_executor.py -q
 
@@ -107,3 +107,23 @@ jobs:
           node-version: "22"
       - name: Run AG-UI proxy security regression tests
         run: node --disable-warning=ExperimentalWarning --experimental-strip-types --test integrations/assistant-ui-ag-ui/ag-ui-route.test.mjs
+
+  a2a-compose-transport:
+    name: A2A Compose transport smoke (no model calls)
+    runs-on: ubuntu-latest
+    env:
+      OPENROUTER_API_KEY: test-not-a-real-key
+    defaults:
+      run:
+        working-directory: integrations/cli-agent-a2a/compose-demo
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose
+        run: docker compose config --quiet
+      - name: Start isolated TLS A2A demo
+        run: docker compose up --build --wait --wait-timeout 180
+      - name: Check both authenticated A2A transports
+        run: docker compose exec -T orchestrator python /opt/demo/check-transport.py
+      - name: Stop and remove demo credentials
+        if: always()
+        run: docker compose down -v

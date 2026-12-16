@@ -1,0 +1,7 @@
+# Optional: merge this additional credential binding only for bearer-authenticated peers.
+[[a2a.credentials]]
+name = "authmanager"
+url = "http://127.0.0.1:8443/a2a"
+
+[a2a.credentials.from_env.authentication]
+bearer = "AUTHMANAGER_A2A_TOKEN"

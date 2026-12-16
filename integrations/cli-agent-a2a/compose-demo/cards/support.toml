@@ -1,0 +1,10 @@
+[agent]
+name = "Trail Equipment Support"
+description = "Specialist for Northtrail warranty, return, repair and service policies. Looks up rules by product ID and purchase/use details."
+
+[[skills]]
+id = "warranty-support"
+name = "Warranty and support"
+description = "Explain coverage, exclusions, return deadlines and repair procedures based on the local fictional service policy."
+tags = ["warranty", "returns", "repair"]
+examples = ["Does warranty cover a torn seam for product NT-R28 after 18 months?"]

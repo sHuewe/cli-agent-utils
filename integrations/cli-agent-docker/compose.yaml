@@ -2,7 +2,7 @@
 x-agent-build: &agent-build
   context: .
   args:
-    CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc6}"
+    CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc7}"
     ADMIN_CONFIG_FILE: admin_config.sandbox.toml
 x-agent-env: &agent-env
   OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in your environment or .env}"
@@ -124,7 +124,7 @@ services:
     build:
       context: ./sandbox-executor
       args:
-        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc6}"
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web]==1.1.0rc7}"
     image: cli-agent-sandbox-executor:local
     init: true
     depends_on:

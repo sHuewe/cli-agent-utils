@@ -1,6 +1,6 @@
 # Open WebUI Pipe – AG-UI 1.0 (experimentell)
 
-Diese Pipe stellt den lokalen `cli-agent-api`-Server als auswählbaren Agenten in Open WebUI bereit. Sie verwendet seit der Migration **`POST /ag-ui` mit HTTP/SSE (AG-UI 1.0)**. Für dieses Integrationsbeispiel wird der veröffentlichte cli-agent `1.1.0rc6` verwendet. Die alten proprietären Run-/Approval-Endpunkte werden nicht mehr verwendet.
+Diese Pipe stellt den lokalen `cli-agent-api`-Server als auswählbaren Agenten in Open WebUI bereit. Sie verwendet seit der Migration **`POST /ag-ui` mit HTTP/SSE (AG-UI 1.0)**. Für dieses Integrationsbeispiel wird der veröffentlichte cli-agent `1.1.0rc7` verwendet. Die alten proprietären Run-/Approval-Endpunkte werden nicht mehr verwendet.
 
 ## Integrationstest mit Docker (Linux, Host-Netzwerk)
 
@@ -17,7 +17,7 @@ Diese Pipe stellt den lokalen `cli-agent-api`-Server als auswählbaren Agenten i
 In einem separaten Python-Environment mit einer funktionsfähigen LLM-Konfiguration:
 
 ```bash
-python -m pip install "shuewe-cli-agent[web]==1.1.0rc6"
+python -m pip install "shuewe-cli-agent[web]==1.1.0rc7"
 cli-agent-api --config config.toml --workspace . --with-os-read --port 8765
 ```
 

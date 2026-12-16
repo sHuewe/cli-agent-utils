@@ -1,0 +1,28 @@
+dump_llm_context = false
+
+[model]
+provider = "openai"
+model = "${MODEL_NAME}"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+timeout = 120
+
+[agent]
+planning_enabled = false
+sub_runs_enabled = false
+
+[logging]
+enabled = false
+
+[ui]
+title = "A2A Demo – Catalog & Support"
+
+[[a2a_agents]]
+name = "catalog"
+card_url = "https://catalog-agent:8443/.well-known/agent-card.json"
+timeout_seconds = 660
+
+[[a2a_agents]]
+name = "support"
+card_url = "https://support-agent:8443/.well-known/agent-card.json"
+timeout_seconds = 660
