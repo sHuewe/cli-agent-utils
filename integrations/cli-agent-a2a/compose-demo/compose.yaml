@@ -9,7 +9,7 @@ x-agent: &agent
       CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web,a2a]==1.1.0rc7}"
   image: cli-agent-a2a-demo:local
   init: true
-  environment:
+  environment: &agent-env
     OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env or your shell}"
     MODEL_NAME: "${MODEL_NAME:-openai/gpt-oss-120b}"
   cap_drop: [ALL]
@@ -78,6 +78,10 @@ services:
   orchestrator:
     <<: *agent
     command: ["orchestrator"]
+    environment:
+      <<: *agent-env
+      AGENT_A_NAME: "${AGENT_A_NAME:-agent-a}"
+      AGENT_B_NAME: "${AGENT_B_NAME:-agent-b}"
     networks: [agent-a-net, agent-b-net]
     ports:
       - "127.0.0.1:8765:8766"
@@ -92,13 +96,63 @@ services:
         condition: service_completed_successfully
     volumes:
       - caller-credentials:/run/a2a:ro
-      - ./admin-caller.toml:/etc/cli-agent/admin_config.toml:ro
       - ./workspaces/orchestrator:/workspace:ro
+    configs:
+      - source: admin-caller
+        target: /etc/cli-agent/admin_config.toml
+        mode: 0444
     healthcheck:
       test: ["CMD", "python", "/opt/demo/healthcheck.py", "orchestrator"]
       interval: 3s
       timeout: 5s
       retries: 20
+
+configs:
+  # Compose renders the alias bindings before mounting the admin policy read-only.
+  admin-caller:
+    content: |
+      [network]
+      model_allowed_hosts = ["openrouter.ai"]
+      mcp_allowed_hosts = []
+      web_allowed_hosts = []
+      a2a_allowed_hosts = ["agent-a", "agent-b"]
+
+      [[network.tls_trust]]
+      host = "agent-a"
+      ca_file = "/run/a2a/ca.pem"
+      include_default_cas = false
+
+      [[network.tls_trust]]
+      host = "agent-b"
+      ca_file = "/run/a2a/ca.pem"
+      include_default_cas = false
+
+      [[a2a.credentials]]
+      name = "${AGENT_A_NAME:-agent-a}"
+      url = "https://agent-a:8443/a2a"
+      [a2a.credentials.from_env.authentication]
+      bearer = "AGENT_A_A2A_TOKEN"
+
+      [[a2a.credentials]]
+      name = "${AGENT_B_NAME:-agent-b}"
+      url = "https://agent-b:8443/a2a"
+      [a2a.credentials.from_env.authentication]
+      bearer = "AGENT_B_A2A_TOKEN"
+
+      [[model.credentials]]
+      provider = "openai"
+      host = "openrouter.ai"
+      allowed_api_key_envs = ["OPENROUTER_API_KEY"]
+
+      [sandbox]
+      enabled = false
+
+      [telemetry]
+      enabled = false
+
+      [security_audit]
+      enabled = true
+      revision = "a2a-compose-demo"
 
 networks:
   agent-a-net:

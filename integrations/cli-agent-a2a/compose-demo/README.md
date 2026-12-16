@@ -19,7 +19,7 @@ is an expected outcome, not a hard-coded orchestration rule.
 
 ## Start (Windows CMD or shell)
 
-Use Docker Desktop or Docker Engine with Compose v2. From this directory:
+Use Docker Desktop or Docker Engine with Compose v2.23.1 or later (for inline configs). From this directory:
 
 ```cmd
 copy .env.example .env
@@ -30,7 +30,8 @@ model is openai/gpt-oss-120b; change MODEL_NAME to another OpenRouter model
 that supports tool calls if desired. All three use that model independently.
 The model endpoint and admin credential policy are intentionally fixed to
 OpenRouter. For another provider, explicitly edit the model templates and
-the corresponding administrator host and credential policies.
+the corresponding administrator host and credential policies (the caller's
+policy is mounted from the inline `admin-caller` Compose config).
 
 ```cmd
 docker compose up --build -d
@@ -67,12 +68,33 @@ of the names and skills exposed by the Agent Cards.
 | `cards/agent-a.toml`, `cards/agent-b.toml` | Domain-specific agent names, descriptions, skills and examples |
 | `workspaces/agent-a/`, `workspaces/agent-b/` | Domain-specific knowledge files and `.cli-agent/system.md` instructions |
 | `workspaces/orchestrator/` | Optional coordinator-specific context; empty by default |
-| `.env` | Model and API key for the existing OpenRouter setup |
+| `.env` | Model, API key and optional A2A tool aliases |
 
 Replace the example knowledge and make the specialist system prompts refer to
 the new files. Keep the workspace-local `.cli-agent/project.toml` if you want to
 load those prompts. The general orchestrator discovers capabilities from the
-Agent Cards and delegates with `a2a__agent-a__ask` and `a2a__agent-b__ask`.
+Agent Cards. To give the tools domain-specific names, set the optional aliases
+in `.env`, for example:
+
+```dotenv
+AGENT_A_NAME=requirements
+AGENT_B_NAME=architecture
+```
+
+This produces `a2a__requirements__ask` and `a2a__architecture__ask`. Names
+must be distinct, start with a lowercase ASCII letter, and contain only
+lowercase ASCII letters, digits, underscores or hyphens (1–40 characters).
+The defaults when unset or empty are `agent-a` and `agent-b`; `.env.example`
+sets `catalog` and `support` for the supplied example. The Agent Cards'
+display names and the fixed Docker DNS names, certificate SANs and token
+files are independent of these aliases.
+
+After changing aliases, run `docker compose up -d` to recreate the
+orchestrator (no rebuild or certificate rotation required). Compose renders
+its read-only admin config from the inline `admin-caller` config; the
+startup script validates the aliases and renders the user config before
+starting cli-agent. The aliases change the exact tool approval names.
+
 No infrastructure edits or machine-wide admin policy are needed to change
 the domain. There is deliberately no dynamic agent-count configuration.
 

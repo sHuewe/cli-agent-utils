@@ -1,6 +1,7 @@
 """Verify TLS, native discovery and distinct bearer bindings without LLM calls."""
 import asyncio
 import os
+import tomllib
 from pathlib import Path
 
 import httpx
@@ -19,11 +20,22 @@ async def main():
     }
     assert tokens["agent-a"] != tokens["agent-b"]
     assert not Path("/run/a2a/server.key").exists()
-    selected = tuple(A2AAgentConfig(name, f"https://{name}:8443/.well-known/agent-card.json")
-                     for name in tokens)
-    for selection, credential in resolve_a2a_agents(selected, admin.a2a_credentials, admin.network):
+    config = tomllib.loads(Path("/home/agent/a2a-caller.toml").read_text(encoding="utf-8"))
+    selected = tuple(A2AAgentConfig(**entry) for entry in config["a2a_agents"])
+    expected = (
+        ("agent-a", os.environ.get("AGENT_A_NAME", "agent-a"), "AGENT_A_A2A_TOKEN"),
+        ("agent-b", os.environ.get("AGENT_B_NAME", "agent-b"), "AGENT_B_A2A_TOKEN"),
+    )
+    peers = resolve_a2a_agents(selected, admin.a2a_credentials, admin.network)
+    for (host, alias, token_env), (selection, credential) in zip(expected, peers, strict=True):
+        assert selection.name == alias
+        assert selection.tool_name == f"a2a__{alias}__ask"
+        assert selection.card_url == f"https://{host}:8443/.well-known/agent-card.json"
         assert credential is not None
-        os.environ[credential.bearer_token_env] = tokens[selection.name]
+        assert credential.name == alias
+        assert credential.url == f"https://{host}:8443/a2a"
+        assert credential.bearer_token_env == token_env
+        os.environ[token_env] = tokens[host]
         peer = A2AClient(selection, credential, admin.network)
         await peer.discover()
         assert peer.description and peer.endpoint_url == credential.url
@@ -33,15 +45,15 @@ async def main():
             headers = {"A2A-Version": "1.0"}
             response = await client.post(credential.url, json=rpc, headers=headers)
             assert response.status_code == 401
-            wrong = tokens["agent-b" if selection.name == "agent-a" else "agent-a"]
+            wrong = tokens["agent-b" if host == "agent-a" else "agent-a"]
             response = await client.post(credential.url, json=rpc,
                                          headers={**headers, "Authorization": "Bearer " + wrong})
             assert response.status_code == 401
             response = await client.post(credential.url, json=rpc,
-                                         headers={**headers, "Authorization": "Bearer " + tokens[selection.name]})
+                                         headers={**headers, "Authorization": "Bearer " + tokens[host]})
             response.raise_for_status()
             assert response.json()["result"]["tasks"] == []
-        print(f"PASS: {selection.name} TLS, discovery, bearer isolation and RPC")
+        print(f"PASS: {selection.tool_name} -> {host}: TLS, discovery, bearer isolation and RPC")
     print("Both A2A peers passed; no model requests were made.")
 
 
