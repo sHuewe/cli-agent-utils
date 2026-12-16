@@ -22,7 +22,7 @@ def load_toml(name):
 def test_separate_bridge_networks_and_credentials():
     compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
     services = compose["services"]
-    assert set(services) == {"cert-init", "config-init", "agent-a", "agent-b", "orchestrator"}
+    assert set(services) == {"cert-init", "config-init", "agent-a", "agent-b", "orchestrator", "agent-a-ui", "agent-b-ui"}
     cert_init = services["cert-init"]
     assert cert_init["network_mode"] == "none"
     assert set(cert_init["volumes"]) == {
@@ -213,3 +213,36 @@ def test_admin_policy_is_reused_and_atomically_replaced():
         assert path.read_text(encoding="utf-8") == customized
         assert stat.S_IMODE(path.stat().st_mode) == 0o444
         assert list(Path(directory).iterdir()) == [path]
+
+
+def test_debug_uis_use_same_read_only_workspaces_and_are_isolated():
+    compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
+    services = compose["services"]
+    assert {name for name, service in services.items() if service.get("profiles")} == {
+        "agent-a-ui", "agent-b-ui"
+    }
+    for role, port in (("agent-a", 8767), ("agent-b", 8768)):
+        ui_name = role + "-ui"
+        ui = services[ui_name]
+        server = services[role]
+        assert ui["profiles"] == ["debug"]
+        assert ui["command"] == [ui_name]
+        assert ui["ports"] == [f"127.0.0.1:{port}:8766"]
+        assert ui["networks"] == [ui_name + "-net"]
+        assert not any(ui_name + "-net" in service.get("networks", [])
+                       for name, service in services.items() if name != ui_name)
+        workspace = f"./workspaces/{role}:/workspace:ro"
+        policy = "./admin-specialist.toml:/etc/cli-agent/admin_config.toml:ro"
+        assert workspace in server["volumes"] and policy in server["volumes"]
+        assert set(ui["volumes"]) == {workspace, policy}
+        assert ui["read_only"]
+        assert ui["tmpfs"] == server["tmpfs"]
+        assert ui["cap_drop"] == server["cap_drop"] == ["ALL"]
+        assert ui["image"] == server["image"]
+        assert ui["build"] == server["build"]
+        assert ui["environment"] == server["environment"]
+        assert ui["healthcheck"]["test"][-1] == ui_name
+        assert "depends_on" not in ui
+    script = (DEMO / "start.sh").read_text(encoding="utf-8")
+    assert "ui_args=(--with-os-read --approve-tool os__read_file --approve-tool os__list_files)" in script
+    assert '--web-ui-port "$ui_port" "${ui_args[@]}"' in script

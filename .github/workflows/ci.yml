@@ -121,7 +121,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose
-        run: docker compose config --quiet
+        run: |
+          docker compose config --quiet
+          docker compose --profile debug config --quiet
       - name: Start isolated TLS A2A demo
         run: docker compose up --build --wait --wait-timeout 180
       - name: Check both authenticated A2A transports
@@ -141,6 +143,48 @@ jobs:
           test "$agent_a" = "$(docker compose ps -q agent-a)"
           test "$agent_b" = "$(docker compose ps -q agent-b)"
           docker compose exec -T orchestrator python /opt/demo/check-transport.py
+      - name: Verify optional specialist Web UIs without model calls
+        env:
+          AGENT_A_NAME: requirements
+          AGENT_B_NAME: architecture
+        run: |
+          test -z "$(docker compose --profile debug ps -q agent-a-ui)"
+          test -z "$(docker compose --profile debug ps -q agent-b-ui)"
+          docker compose --profile debug up -d --wait --wait-timeout 180 agent-a-ui agent-b-ui
+
+          workspace_mount() {
+            docker inspect --format '{{range .Mounts}}{{if eq .Destination "/workspace"}}{{.Source}}|{{.RW}}{{end}}{{end}}' "$1"
+          }
+
+          for role in agent-a agent-b; do
+            server=$(docker compose ps -q "$role")
+            ui=$(docker compose --profile debug ps -q "$role-ui")
+            mount=$(workspace_mount "$server")
+            test "${mount##*|}" = false
+            test "$mount" = "$(workspace_mount "$ui")"
+          done
+
+          token_a=$(docker compose --profile debug logs --no-color agent-a-ui | awk '/Web-UI Access Token:/ {print $NF}' | tail -n 1)
+          token_b=$(docker compose --profile debug logs --no-color agent-b-ui | awk '/Web-UI Access Token:/ {print $NF}' | tail -n 1)
+          test -n "$token_a"
+          test -n "$token_b"
+          test "$token_a" != "$token_b"
+          printf '::add-mask::%s\n' "$token_a" "$token_b"
+
+          check_ui() {
+            local port=$1 token=$2 other_token=$3
+            local base="http://127.0.0.1:$port"
+            curl --noproxy '*' --fail --silent --show-error "$base/" >/dev/null
+            curl --noproxy '*' --fail --silent --show-error -H "Origin: $base" \
+              -H "X-CLI-Agent-Browser: 1" -H "Authorization: Bearer $token" "$base/ui/sessions" >/dev/null
+            test "$(curl --noproxy '*' --silent --show-error -o /dev/null -w '%{http_code}' \
+              -H "Origin: $base" -H "X-CLI-Agent-Browser: 1" \
+              -H "Authorization: Bearer $other_token" "$base/ui/sessions")" = 403
+          }
+
+          check_ui 8767 "$token_a" "$token_b"
+          check_ui 8768 "$token_b" "$token_a"
+          docker compose exec -T orchestrator python /opt/demo/check-transport.py
       - name: Stop and remove demo credentials
         if: always()
-        run: docker compose down -v
+        run: docker compose --profile debug down -v

@@ -91,6 +91,38 @@ services:
       timeout: 5s
       retries: 20
 
+  agent-a-ui:
+    <<: *agent
+    profiles: ["debug"]
+    command: ["agent-a-ui"]
+    networks: [agent-a-ui-net]
+    ports:
+      - "127.0.0.1:8767:8766"
+    volumes:
+      - ./admin-specialist.toml:/etc/cli-agent/admin_config.toml:ro
+      - ./workspaces/agent-a:/workspace:ro
+    healthcheck:
+      test: ["CMD", "python", "/opt/demo/healthcheck.py", "agent-a-ui"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
+  agent-b-ui:
+    <<: *agent
+    profiles: ["debug"]
+    command: ["agent-b-ui"]
+    networks: [agent-b-ui-net]
+    ports:
+      - "127.0.0.1:8768:8766"
+    volumes:
+      - ./admin-specialist.toml:/etc/cli-agent/admin_config.toml:ro
+      - ./workspaces/agent-b:/workspace:ro
+    healthcheck:
+      test: ["CMD", "python", "/opt/demo/healthcheck.py", "agent-b-ui"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+
   orchestrator:
     <<: *agent
     command: ["orchestrator"]
@@ -125,6 +157,10 @@ networks:
   agent-a-net:
     driver: bridge
   agent-b-net:
+    driver: bridge
+  agent-a-ui-net:
+    driver: bridge
+  agent-b-ui-net:
     driver: bridge
 
 volumes:

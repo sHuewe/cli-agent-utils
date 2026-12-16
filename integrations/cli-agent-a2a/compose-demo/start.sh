@@ -2,7 +2,8 @@
 set -euo pipefail
 umask 077
 
-role=${1:?Specify orchestrator, agent-a or agent-b}
+role=${1:?Specify orchestrator, agent-a, agent-b, agent-a-ui or agent-b-ui}
+ui_args=()
 case "$role" in
     agent-a|agent-b)
         runtime_config=$(mktemp /tmp/a2a-config.XXXXXXXX)
@@ -16,7 +17,15 @@ case "$role" in
             --tls-cert /run/a2a/server.crt --tls-key /run/a2a/server.key \
             --token-file /run/a2a/token.txt
         ;;
+    agent-a-ui|agent-b-ui)
+        runtime_config=$(mktemp /tmp/a2a-config.XXXXXXXX)
+        python /opt/demo/render-config.py /opt/demo/specialist.toml "$runtime_config"
+        # Same workspace tools and preapprovals as the corresponding A2A server.
+        ui_args=(--with-os-read --approve-tool os__read_file --approve-tool os__list_files)
+        if [[ "$role" == agent-a-ui ]]; then ui_port=8767; else ui_port=8768; fi
+        ;;
     orchestrator)
+        ui_port=8765
         # Private tmpfs; the transport smoke checks the actual runtime config.
         runtime_config=/home/agent/a2a-caller.toml
         python /opt/demo/render-config.py /opt/demo/caller.toml "$runtime_config"
@@ -45,9 +54,9 @@ trap 'exit 130' INT
 # Relay only the native UI on the host's loopback; preserve Host and Origin.
 # No model or A2A credential is passed to the relay.
 env -u OPENROUTER_API_KEY -u AGENT_A_A2A_TOKEN -u AGENT_B_A2A_TOKEN \
-    socat TCP-LISTEN:8766,bind=0.0.0.0,reuseaddr,fork TCP:127.0.0.1:8765 &
+    socat TCP-LISTEN:8766,bind=0.0.0.0,reuseaddr,fork "TCP:127.0.0.1:$ui_port" &
 relay_pid=$!
 cli-agent --config "$runtime_config" --workspace /workspace \
-    --with-web-ui --web-ui-port 8765 &
+    --with-web-ui --web-ui-port "$ui_port" "${ui_args[@]}" &
 agent_pid=$!
 wait -n "$agent_pid" "$relay_pid"
