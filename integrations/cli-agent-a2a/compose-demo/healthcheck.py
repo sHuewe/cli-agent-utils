@@ -5,9 +5,10 @@ import sys
 import httpx
 
 role = sys.argv[1]
-if role == "orchestrator":
+ui_ports = {"orchestrator": 8765, "agent-a-ui": 8767, "agent-b-ui": 8768}
+if role in ui_ports:
     with httpx.Client(trust_env=False, timeout=3) as client:
-        response = client.get("http://127.0.0.1:8765/")
+        response = client.get(f"http://127.0.0.1:{ui_ports[role]}/")
         response.raise_for_status()
 else:
     origin = f"https://{role}:8443"
