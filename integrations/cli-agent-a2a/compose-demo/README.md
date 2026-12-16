@@ -129,8 +129,17 @@ sets `catalog` and `support` for the supplied example. The Agent Cards'
 display names and the fixed Docker DNS names, certificate SANs and token
 files are independent of these aliases.
 
-After changing aliases, run `docker compose up -d` to recreate the
-orchestrator (no rebuild or certificate rotation required). The offline
+After changing aliases, run `docker compose up -d` to apply the new configuration
+(no rebuild or certificate rotation required). Compose may also recreate the
+specialists. To change only the orchestrator while already-running specialists
+continue uninterrupted, run:
+
+```cmd
+docker compose run --rm --no-deps config-init
+docker compose up -d --no-deps orchestrator
+```
+
+The offline
 one-shot `config-init` service validates the aliases, renders the admin policy
 from `admin-caller.toml`, and publishes it to a dedicated named volume mounted
 read-only in the orchestrator. The startup script renders the user config and
