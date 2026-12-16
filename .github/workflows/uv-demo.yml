@@ -31,17 +31,34 @@ jobs:
         run: uv lock --check
       # Run from outside the application to exercise script-relative paths.
       # --version installs the environment without requiring a live LLM.
-      - name: Linux launcher
+      # Deliberately use a different default index on the first install.
+      # Frozen mode must install from the artifact URLs in the committed lock.
+      - name: Linux launcher (frozen)
         if: runner.os == 'Linux'
+        env:
+          UV_DEFAULT_INDEX: "https://example.invalid/simple/"
         run: ./integrations/cli-agent-uv/start.sh --version
-      - name: Windows launcher
+      - name: Windows launcher (frozen)
         if: runner.os == 'Windows'
+        env:
+          UV_DEFAULT_INDEX: "https://example.invalid/simple/"
+        shell: cmd
+        run: call integrations\cli-agent-uv\start.cmd --version
+      - name: Linux launcher (offline reuse)
+        if: runner.os == 'Linux'
+        env:
+          UV_OFFLINE: "1"
+        run: ./integrations/cli-agent-uv/start.sh --version
+      - name: Windows launcher (offline reuse)
+        if: runner.os == 'Windows'
+        env:
+          UV_OFFLINE: "1"
         shell: cmd
         run: call integrations\cli-agent-uv\start.cmd --version
       - name: Validate loaded application configuration and Web UI dependencies
         working-directory: integrations/cli-agent-uv
         run: >-
-          uv run --locked python -c "from pathlib import Path;
+          uv run --frozen python -c "from pathlib import Path;
           from cli_agent.settings.config import load_config;
           from cli_agent.settings.project_config import read_project_system_prompt;
           from cli_agent.interfaces.web_ui import ensure_web_ui_available;
