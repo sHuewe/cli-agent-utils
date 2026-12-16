@@ -1,0 +1,68 @@
+name: cli-to-pydantic-a2a
+x-model-env: &model-env
+  OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env}"
+  MODEL_NAME: "${MODEL_NAME:-openai/gpt-oss-120b}"
+services:
+  cert-init:
+    build: {context: .., target: cert-init}
+    environment: {TLS_HOST: pydantic-specialist}
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:mode=0700"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [server-credentials:/server, caller-credentials:/caller]
+  pydantic-specialist:
+    build: {context: .., target: pydantic}
+    init: true
+    command: ["uvicorn", "pydantic-server:app", "--host", "0.0.0.0",
+              "--port", "8443", "--ssl-keyfile", "/run/server/server.key",
+              "--ssl-certfile", "/run/server/server.crt"]
+    environment:
+      <<: *model-env
+      TLS_HOST: pydantic-specialist
+    networks: [a2a]
+    depends_on:
+      cert-init: {condition: service_completed_successfully}
+    volumes: [server-credentials:/run/server:ro]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777", "/home/agent:uid=10001,gid=10001,mode=0700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "/opt/demo/healthcheck.py"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  cli-caller:
+    build:
+      context: ..
+      target: cli
+      args:
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[a2a] @ git+https://github.com/sHuewe/cli-agent.git@feature/a2a-task-polling}"
+    init: true
+    command:
+      - sh
+      - -c
+      - >-
+        python /opt/demo/render-config.py /opt/demo/config/cli-caller.toml /tmp/config.toml &&
+        exec cli-agent --config /tmp/config.toml --workspace /tmp
+        --approve-tool a2a__support__ask
+        "Ask the Northtrail support agent whether a seam torn at month 18 for NT-R28 is covered. Include the required next steps."
+    environment: *model-env
+    networks: [a2a]
+    depends_on:
+      pydantic-specialist: {condition: service_healthy}
+    volumes:
+      - caller-credentials:/run/caller:ro
+      - ../config/admin-caller.toml:/etc/cli-agent/admin_config.toml:ro
+    read_only: true
+    tmpfs: ["/tmp:mode=1777", "/home/agent:uid=10001,gid=10001,mode=0700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  a2a: {driver: bridge}
+volumes:
+  server-credentials:
+  caller-credentials:
