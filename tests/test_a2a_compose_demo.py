@@ -42,11 +42,10 @@ def test_separate_bridge_networks_and_credentials():
 def test_published_core_requirement_matches_other_demo_and_defaults():
     compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
     requirement = compose["x-agent"]["build"]["args"]["CLI_AGENT_REQUIREMENT"]
-    uv_config = tomllib.loads(
-        (DEMO.parents[1] / "cli-agent-uv/pyproject.toml").read_text(encoding="utf-8")
-    )
-    uv_requirement, = uv_config["project"]["dependencies"]
-    package, version = uv_requirement.rsplit("==", 1)
+    standalone_requirement, = (
+        DEMO.parents[1] / "cli-agent-standalone/requirements.txt"
+    ).read_text(encoding="utf-8").splitlines()
+    package, version = standalone_requirement.rsplit("==", 1)
     assert package == "shuewe-cli-agent[web]"
     expected = f"shuewe-cli-agent[web,a2a]=={version}"
     assert requirement == "${CLI_AGENT_REQUIREMENT:-" + expected + "}"

@@ -1,15 +1,15 @@
-name: Standalone uv demo
+name: Standalone pip demo
 
 on:
   pull_request:
     paths:
-      - "integrations/cli-agent-uv/**"
-      - ".github/workflows/uv-demo.yml"
+      - "integrations/cli-agent-standalone/**"
+      - ".github/workflows/standalone-demo.yml"
   push:
     branches: [main]
     paths:
-      - "integrations/cli-agent-uv/**"
-      - ".github/workflows/uv-demo.yml"
+      - "integrations/cli-agent-standalone/**"
+      - ".github/workflows/standalone-demo.yml"
   workflow_dispatch:
 
 jobs:
@@ -24,24 +24,35 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-      - name: Install uv
-        run: python -m pip install uv==0.13.15
-      - name: Check committed lockfile
-        working-directory: integrations/cli-agent-uv
-        run: uv lock --check
       # Run from outside the application to exercise script-relative paths.
       # --version installs the environment without requiring a live LLM.
-      - name: Linux launcher
+      - name: Linux launcher (first run)
         if: runner.os == 'Linux'
-        run: ./integrations/cli-agent-uv/start.sh --version
-      - name: Windows launcher
+        run: ./integrations/cli-agent-standalone/start.sh --version
+      - name: Windows launcher (first run)
         if: runner.os == 'Windows'
         shell: cmd
-        run: call integrations\cli-agent-uv\start.cmd --version
+        run: call integrations\cli-agent-standalone\start.cmd --version
+      - name: Linux launcher (reuse existing environment)
+        if: runner.os == 'Linux'
+        env:
+          PIP_NO_INDEX: "1"
+          PIP_DISABLE_PIP_VERSION_CHECK: "1"
+        run: ./integrations/cli-agent-standalone/start.sh --version
+      - name: Windows launcher (reuse existing environment)
+        if: runner.os == 'Windows'
+        env:
+          PIP_NO_INDEX: "1"
+          PIP_DISABLE_PIP_VERSION_CHECK: "1"
+        shell: cmd
+        run: call integrations\cli-agent-standalone\start.cmd --version
       - name: Validate loaded application configuration and Web UI dependencies
-        working-directory: integrations/cli-agent-uv
+        working-directory: integrations/cli-agent-standalone
+        shell: bash
+        env:
+          DEMO_PYTHON: ${{ runner.os == 'Windows' && './.venv/Scripts/python.exe' || './.venv/bin/python' }}
         run: >-
-          uv run --locked python -c "from pathlib import Path;
+          "$DEMO_PYTHON" -c "from pathlib import Path;
           from cli_agent.settings.config import load_config;
           from cli_agent.settings.project_config import read_project_system_prompt;
           from cli_agent.interfaces.web_ui import ensure_web_ui_available;
