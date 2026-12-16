@@ -15,14 +15,14 @@ sub_runs_enabled = false
 enabled = false
 
 [ui]
-title = "A2A Demo – Catalog & Support"
+title = "A2A Demo"
 
 [[a2a_agents]]
-name = "catalog"
-card_url = "https://catalog-agent:8443/.well-known/agent-card.json"
+name = "agent-a"
+card_url = "https://agent-a:8443/.well-known/agent-card.json"
 timeout_seconds = 660
 
 [[a2a_agents]]
-name = "support"
-card_url = "https://support-agent:8443/.well-known/agent-card.json"
+name = "agent-b"
+card_url = "https://agent-b:8443/.well-known/agent-card.json"
 timeout_seconds = 660

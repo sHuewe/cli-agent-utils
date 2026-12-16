@@ -2,29 +2,29 @@
 model_allowed_hosts = ["openrouter.ai"]
 mcp_allowed_hosts = []
 web_allowed_hosts = []
-a2a_allowed_hosts = ["catalog-agent", "support-agent"]
+a2a_allowed_hosts = ["agent-a", "agent-b"]
 
 [[network.tls_trust]]
-host = "catalog-agent"
+host = "agent-a"
 ca_file = "/run/a2a/ca.pem"
 include_default_cas = false
 
 [[network.tls_trust]]
-host = "support-agent"
+host = "agent-b"
 ca_file = "/run/a2a/ca.pem"
 include_default_cas = false
 
 [[a2a.credentials]]
-name = "catalog"
-url = "https://catalog-agent:8443/a2a"
+name = "agent-a"
+url = "https://agent-a:8443/a2a"
 [a2a.credentials.from_env.authentication]
-bearer = "CATALOG_A2A_TOKEN"
+bearer = "AGENT_A_A2A_TOKEN"
 
 [[a2a.credentials]]
-name = "support"
-url = "https://support-agent:8443/a2a"
+name = "agent-b"
+url = "https://agent-b:8443/a2a"
 [a2a.credentials.from_env.authentication]
-bearer = "SUPPORT_A2A_TOKEN"
+bearer = "AGENT_B_A2A_TOKEN"
 
 [[model.credentials]]
 provider = "openai"

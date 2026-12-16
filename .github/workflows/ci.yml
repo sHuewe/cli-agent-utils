@@ -124,6 +124,10 @@ jobs:
         run: docker compose up --build --wait --wait-timeout 180
       - name: Check both authenticated A2A transports
         run: docker compose exec -T orchestrator python /opt/demo/check-transport.py
+      - name: Revalidate existing credentials without rotating live peers
+        run: |
+          docker compose run --rm --no-deps cert-init
+          docker compose exec -T orchestrator python /opt/demo/check-transport.py
       - name: Stop and remove demo credentials
         if: always()
         run: docker compose down -v
