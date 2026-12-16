@@ -16,7 +16,7 @@ services:
   pydantic-specialist:
     build: {context: .., target: pydantic}
     init: true
-    command: ["uvicorn", "pydantic-server:app", "--host", "0.0.0.0",
+    command: ["uvicorn", "pydantic_server:create_app", "--factory", "--host", "0.0.0.0",
               "--port", "8443", "--ssl-keyfile", "/run/server/server.key",
               "--ssl-certfile", "/run/server/server.crt"]
     environment:
@@ -40,16 +40,9 @@ services:
       context: ..
       target: cli
       args:
-        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[a2a] @ git+https://github.com/sHuewe/cli-agent.git@feature/a2a-task-polling}"
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[a2a] @ git+https://github.com/sHuewe/cli-agent.git@f762b98b8f7f88579922c04a113e0ba431066586}"
     init: true
-    command:
-      - sh
-      - -c
-      - >-
-        python /opt/demo/render-config.py /opt/demo/config/cli-caller.toml /tmp/config.toml &&
-        exec cli-agent --config /tmp/config.toml --workspace /tmp
-        --approve-tool a2a__support__ask
-        "Ask the Northtrail support agent whether a seam torn at month 18 for NT-R28 is covered. Include the required next steps."
+    command: ["python", "/opt/demo/run-cli-caller.py"]
     environment: *model-env
     networks: [a2a]
     depends_on:
@@ -58,7 +51,7 @@ services:
       - caller-credentials:/run/caller:ro
       - ../config/admin-caller.toml:/etc/cli-agent/admin_config.toml:ro
     read_only: true
-    tmpfs: ["/tmp:mode=1777", "/home/agent:uid=10001,gid=10001,mode=0700"]
+    tmpfs: ["/tmp:mode=1777", "/home/agent:uid=10001,gid=10001,mode=0700", "/workspace:uid=10001,gid=10001,mode=0700"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 networks:

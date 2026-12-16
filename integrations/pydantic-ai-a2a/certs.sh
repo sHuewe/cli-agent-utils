@@ -6,6 +6,7 @@ case "$TLS_HOST" in cli-specialist|pydantic-specialist) ;; *) echo "Unexpected T
 
 validate_existing() {
     [ -s /caller/ca.pem ] && [ -s /caller/token.txt ] &&
+    grep -Eq '^[0-9a-f]{64}$' /caller/token.txt &&
     [ -s /server/server.crt ] && [ -s /server/server.key ] &&
     openssl verify -purpose sslserver -verify_hostname "$TLS_HOST" \
         -CAfile /caller/ca.pem /server/server.crt >/dev/null &&
@@ -24,6 +25,7 @@ trap 'rm -rf "$work"' EXIT
 openssl req -x509 -newkey rsa:3072 -nodes -sha256 -days 365 \
     -subj "/CN=A2A interoperability demo CA" \
     -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "subjectKeyIdentifier=hash" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -keyout "$work/ca.key" -out "$work/ca.pem" >/dev/null 2>&1
 openssl req -new -newkey rsa:2048 -nodes -sha256 \
@@ -35,6 +37,8 @@ basicConstraints=critical,CA:FALSE
 keyUsage=critical,digitalSignature,keyEncipherment
 extendedKeyUsage=serverAuth
 subjectAltName=DNS:$TLS_HOST
+subjectKeyIdentifier=hash
+authorityKeyIdentifier=keyid,issuer
 EOF
 openssl x509 -req -in "$work/server.csr" -CA "$work/ca.pem" \
     -CAkey "$work/ca.key" -CAcreateserial -days 365 -sha256 \

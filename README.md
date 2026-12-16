@@ -74,3 +74,4 @@ See [architecture, packaging and migration](docs/architecture.md), the [Compose 
 - [Standalone cli-agent application with uv](integrations/cli-agent-uv/README.md): locked Python dependencies, separate workspace and Windows/Linux launchers without Docker.
 - [Native cli-agent A2A interoperability demo](integrations/cli-agent-a2a/README.md): two cli-agent instances with native delegation and a trace-verified SDK smoke test.
 - [Three-agent A2A Compose demo](integrations/cli-agent-a2a/compose-demo/README.md): native Web UI with two TLS-authenticated knowledge specialists on separate bridge networks.
+- [Pydantic AI ↔ cli-agent A2A Compose demos](integrations/pydantic-ai-a2a/README.md): cross-framework direct Message and Task interoperability in both directions.

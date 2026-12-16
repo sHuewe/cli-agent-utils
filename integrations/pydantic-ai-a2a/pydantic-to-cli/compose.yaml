@@ -18,7 +18,7 @@ services:
       context: ..
       target: cli
       args:
-        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[a2a] @ git+https://github.com/sHuewe/cli-agent.git@feature/a2a-task-polling}"
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[a2a] @ git+https://github.com/sHuewe/cli-agent.git@f762b98b8f7f88579922c04a113e0ba431066586}"
     init: true
     environment:
       <<: *model-env
@@ -54,7 +54,7 @@ services:
   pydantic-caller:
     build: {context: .., target: pydantic}
     init: true
-    command: ["python", "/opt/demo/pydantic-caller.py"]
+    command: ["python", "/opt/demo/pydantic_caller.py"]
     environment: *model-env
     networks: [a2a]
     depends_on:
