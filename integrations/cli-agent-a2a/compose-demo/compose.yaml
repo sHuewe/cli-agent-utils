@@ -1,7 +1,7 @@
 name: cli-agent-a2a-demo
 
 x-agent: &agent
-  build:
+  build: &agent-build
     context: .
     target: agent
     args:
@@ -9,7 +9,7 @@ x-agent: &agent
       CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web,a2a]==1.1.0rc7}"
   image: cli-agent-a2a-demo:local
   init: true
-  environment:
+  environment: &agent-env
     OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env or your shell}"
     MODEL_NAME: "${MODEL_NAME:-openai/gpt-oss-120b}"
   cap_drop: [ALL]
@@ -38,6 +38,22 @@ services:
       - caller-credentials:/caller
       - agent-a-tls:/agent-a
       - agent-b-tls:/agent-b
+
+  config-init:
+    build: *agent-build
+    image: cli-agent-a2a-demo:local
+    user: "0:0"
+    entrypoint: ["python", "/opt/demo/render-config.py", "--admin", "/opt/demo/admin-caller.toml", "/out/admin_config.toml"]
+    environment: &agent-aliases
+      AGENT_A_NAME: "${AGENT_A_NAME:-agent-a}"
+      AGENT_B_NAME: "${AGENT_B_NAME:-agent-b}"
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - caller-admin:/out
+      - ./admin-caller.toml:/opt/demo/admin-caller.toml:ro
 
   agent-a:
     <<: *agent
@@ -78,6 +94,8 @@ services:
   orchestrator:
     <<: *agent
     command: ["orchestrator"]
+    environment:
+      <<: [*agent-env, *agent-aliases]
     networks: [agent-a-net, agent-b-net]
     ports:
       - "127.0.0.1:8765:8766"
@@ -90,9 +108,12 @@ services:
         restart: true
       cert-init:
         condition: service_completed_successfully
+      config-init:
+        condition: service_completed_successfully
+        restart: true
     volumes:
+      - caller-admin:/etc/cli-agent:ro
       - caller-credentials:/run/a2a:ro
-      - ./admin-caller.toml:/etc/cli-agent/admin_config.toml:ro
       - ./workspaces/orchestrator:/workspace:ro
     healthcheck:
       test: ["CMD", "python", "/opt/demo/healthcheck.py", "orchestrator"]
@@ -107,6 +128,7 @@ networks:
     driver: bridge
 
 volumes:
+  caller-admin:
   caller-credentials:
   agent-a-tls:
   agent-b-tls:

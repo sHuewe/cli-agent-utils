@@ -130,6 +130,17 @@ jobs:
         run: |
           docker compose run --rm --no-deps cert-init
           docker compose exec -T orchestrator python /opt/demo/check-transport.py
+      - name: Verify customized tool aliases without rebuilding or rotating credentials
+        env:
+          AGENT_A_NAME: requirements
+          AGENT_B_NAME: architecture
+        run: |
+          agent_a=$(docker compose ps -q agent-a)
+          agent_b=$(docker compose ps -q agent-b)
+          docker compose up -d --wait --wait-timeout 180 orchestrator
+          test "$agent_a" = "$(docker compose ps -q agent-a)"
+          test "$agent_b" = "$(docker compose ps -q agent-b)"
+          docker compose exec -T orchestrator python /opt/demo/check-transport.py
       - name: Stop and remove demo credentials
         if: always()
         run: docker compose down -v

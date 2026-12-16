@@ -67,12 +67,35 @@ of the names and skills exposed by the Agent Cards.
 | `cards/agent-a.toml`, `cards/agent-b.toml` | Domain-specific agent names, descriptions, skills and examples |
 | `workspaces/agent-a/`, `workspaces/agent-b/` | Domain-specific knowledge files and `.cli-agent/system.md` instructions |
 | `workspaces/orchestrator/` | Optional coordinator-specific context; empty by default |
-| `.env` | Model and API key for the existing OpenRouter setup |
+| `.env` | Model, API key and optional A2A tool aliases |
 
 Replace the example knowledge and make the specialist system prompts refer to
 the new files. Keep the workspace-local `.cli-agent/project.toml` if you want to
 load those prompts. The general orchestrator discovers capabilities from the
-Agent Cards and delegates with `a2a__agent-a__ask` and `a2a__agent-b__ask`.
+Agent Cards. To give the tools domain-specific names, set the optional aliases
+in `.env`, for example:
+
+```dotenv
+AGENT_A_NAME=requirements
+AGENT_B_NAME=architecture
+```
+
+This produces `a2a__requirements__ask` and `a2a__architecture__ask`. Names
+must be distinct, start with a lowercase ASCII letter, and contain only
+lowercase ASCII letters, digits, underscores or hyphens (1–40 characters).
+The defaults when unset or empty are `agent-a` and `agent-b`; `.env.example`
+sets `catalog` and `support` for the supplied example. The Agent Cards'
+display names and the fixed Docker DNS names, certificate SANs and token
+files are independent of these aliases.
+
+After changing aliases, run `docker compose up -d` to recreate the
+orchestrator (no rebuild or certificate rotation required). The offline
+one-shot `config-init` service validates the aliases, renders the admin policy
+from `admin-caller.toml`, and publishes it to a dedicated named volume mounted
+read-only in the orchestrator. The startup script renders the user config and
+verifies the admin bindings before starting cli-agent. The init service has
+no access to the model API key or A2A credentials. The aliases change the exact tool approval names.
+
 No infrastructure edits or machine-wide admin policy are needed to change
 the domain. There is deliberately no dynamic agent-count configuration.
 
@@ -121,8 +144,9 @@ Cards and uses exact endpoint-bound `a2a.credentials` entries.
 The Web UI uses the existing localhost-only raw TCP relay and its own
 browser access token; the browser-to-local-UI link is HTTP, while **both
 A2A connections and model API calls use HTTPS**. Do not expose this demo
-to the public Internet. The containers run as an unprivileged user with
-read-only root filesystems. No sandbox executor is started.
+to the public Internet. The three long-running agent containers run as an unprivileged user with
+read-only root filesystems. The two offline init services write only to their
+respective named volumes. No sandbox executor is started.
 
 To verify TLS, discovery, rejected anonymous/wrong-peer token requests and
 authenticated JSON-RPC without spending model tokens:
@@ -142,7 +166,7 @@ Ordinary restarts reuse valid generated credentials. If cert-init finds
 incomplete, mismatched or expired credentials, it fails rather than silently
 replacing credentials while another service may still be using them. To rotate the CA,
 certificates and tokens, stop the stack and remove its named volumes
-(explicitly destructive to these demo credentials):
+(explicitly destructive to these demo credentials and the generated admin policy):
 
 ```cmd
 docker compose down -v
