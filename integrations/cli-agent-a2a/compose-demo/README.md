@@ -50,6 +50,12 @@ explicitly pinned package requirement with both extras and rebuild. The previous
 `CORE_REF` override is no longer used. The images require package-index access
 at build time and the agents need access to the model API.
 
+The default base images are Docker Official Images on Docker Hub. If Docker
+Hub is rate-limited or a corporate mirror is required, set
+`A2A_BASE_IMAGE_PREFIX` to the trusted registry/repository prefix in `.env`
+(e.g. `public.ecr.aws/docker/library`, used by CI). Both stages retain their
+original Alpine and Python version tags. No override is needed normally.
+
 ## Adapt this demo to your domain
 
 Copy this entire directory into your project. The Docker and A2A infrastructure

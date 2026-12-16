@@ -113,6 +113,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       OPENROUTER_API_KEY: test-not-a-real-key
+      # Docker Official Images on ECR Public avoid Docker Hub authentication throttling.
+      A2A_BASE_IMAGE_PREFIX: public.ecr.aws/docker/library
     defaults:
       run:
         working-directory: integrations/cli-agent-a2a/compose-demo

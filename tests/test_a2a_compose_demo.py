@@ -120,3 +120,14 @@ def test_infrastructure_is_independent_of_sample_domain():
     # The sample domain remains present only in the cards and workspaces.
     assert "Catalog" in load_toml("cards/agent-a.toml")["agent"]["name"]
     assert "Support" in load_toml("cards/agent-b.toml")["agent"]["name"]
+
+
+def test_base_image_prefix_is_configurable_for_both_build_stages():
+    compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
+    expected = "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
+    for service in compose["services"].values():
+        assert service["build"]["args"]["A2A_BASE_IMAGE_PREFIX"] == expected
+    dockerfile = (DEMO / "Dockerfile").read_text(encoding="utf-8")
+    assert dockerfile.startswith("ARG A2A_BASE_IMAGE_PREFIX=docker.io/library\n")
+    assert "FROM ${A2A_BASE_IMAGE_PREFIX}/alpine:3.22 AS cert-init" in dockerfile
+    assert "FROM ${A2A_BASE_IMAGE_PREFIX}/python:3.13-slim AS agent" in dockerfile

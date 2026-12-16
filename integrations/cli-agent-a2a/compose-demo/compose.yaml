@@ -5,6 +5,7 @@ x-agent: &agent
     context: .
     target: agent
     args:
+      A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
       CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[web,a2a]==1.1.0rc7}"
   image: cli-agent-a2a-demo:local
   init: true
@@ -23,6 +24,8 @@ services:
     build:
       context: .
       target: cert-init
+      args:
+        A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
     image: cli-agent-a2a-certs:local
     network_mode: none
     read_only: true
