@@ -1,5 +1,7 @@
 from pathlib import Path
 import runpy
+import stat
+import tempfile
 import tomllib
 
 import pytest
@@ -9,6 +11,8 @@ DEMO = Path(__file__).resolve().parents[1] / "integrations/cli-agent-a2a/compose
 renderer = runpy.run_path(str(DEMO / "render-config.py"))
 render = renderer["render"]
 validate_admin_bindings = renderer["validate_admin_bindings"]
+render_admin = renderer["render_admin"]
+write_admin = renderer["write_admin"]
 
 
 def load_toml(name):
@@ -18,7 +22,7 @@ def load_toml(name):
 def test_separate_bridge_networks_and_credentials():
     compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
     services = compose["services"]
-    assert set(services) == {"cert-init", "agent-a", "agent-b", "orchestrator"}
+    assert set(services) == {"cert-init", "config-init", "agent-a", "agent-b", "orchestrator"}
     cert_init = services["cert-init"]
     assert cert_init["network_mode"] == "none"
     assert set(cert_init["volumes"]) == {
@@ -30,9 +34,16 @@ def test_separate_bridge_networks_and_credentials():
     assert "network_mode" not in caller
     assert "caller-credentials:/run/a2a:ro" in caller["volumes"]
     assert "./workspaces/orchestrator:/workspace:ro" in caller["volumes"]
-    assert caller["configs"] == [{
-        "source": "admin-caller", "target": "/etc/cli-agent/admin_config.toml", "mode": 0o444,
-    }]
+    init = services["config-init"]
+    assert init["network_mode"] == "none"
+    assert init["read_only"]
+    assert init["cap_drop"] == ["ALL"]
+    assert set(init["environment"]) == {"AGENT_A_NAME", "AGENT_B_NAME"}
+    assert set(init["volumes"]) == {
+        "caller-admin:/out", "./admin-caller.toml:/opt/demo/admin-caller.toml:ro"
+    }
+    assert caller["depends_on"]["config-init"]["condition"] == "service_completed_successfully"
+    assert "caller-admin:/etc/cli-agent:ro" in caller["volumes"]
     assert caller["read_only"]
     assert caller["environment"]["AGENT_A_NAME"] == "${AGENT_A_NAME:-agent-a}"
     assert caller["environment"]["AGENT_B_NAME"] == "${AGENT_B_NAME:-agent-b}"
@@ -41,7 +52,7 @@ def test_separate_bridge_networks_and_credentials():
         assert server["command"] == [specialist]
         assert "AGENT_A_NAME" not in server["environment"]
         assert "AGENT_B_NAME" not in server["environment"]
-        assert "configs" not in server
+        assert not any("caller-admin" in mount for mount in server["volumes"])
         assert server["healthcheck"]["test"][-1] == specialist
         assert f"./cards/{specialist}.toml:/etc/cli-agent/card.toml:ro" in server["volumes"]
         assert server["networks"] == [specialist + "-net"]
@@ -77,13 +88,8 @@ def test_published_core_requirement_matches_other_demo_and_defaults():
 
 
 def render_admin_policy(agent_a_name="agent-a", agent_b_name="agent-b"):
-    # Mirror the two Compose interpolations, then verify the exact TOML.
-    compose = yaml.safe_load((DEMO / "compose.yaml").read_text(encoding="utf-8"))
-    template = compose["configs"]["admin-caller"]["content"]
-    assert template.count("${AGENT_A_NAME:-agent-a}") == 1
-    assert template.count("${AGENT_B_NAME:-agent-b}") == 1
-    return tomllib.loads(template.replace("${AGENT_A_NAME:-agent-a}", agent_a_name)
-                         .replace("${AGENT_B_NAME:-agent-b}", agent_b_name))
+    template = (DEMO / "admin-caller.toml").read_text(encoding="utf-8")
+    return tomllib.loads(render_admin(template, agent_a_name, agent_b_name))
 
 
 def test_policy_card_urls_and_distinct_domains():
@@ -132,7 +138,7 @@ def test_model_name_rendering_is_literal():
 def test_infrastructure_is_independent_of_sample_domain():
     for name in (
         "Dockerfile", "compose.yaml", "generate-certs.sh", "start.sh",
-        "caller.toml", "specialist.toml",
+        "caller.toml", "specialist.toml", "admin-caller.toml",
         "admin-specialist.toml", "healthcheck.py", "check-transport.py",
     ):
         source = (DEMO / name).read_text(encoding="utf-8").lower()
@@ -182,7 +188,28 @@ def test_invalid_or_duplicate_aliases_are_rejected():
                  ('a"\\n[network]', "other"), ("valid", "")):
         with pytest.raises(ValueError):
             render(template, "model", a, b)
+        with pytest.raises(ValueError):
+            render_admin((DEMO / "admin-caller.toml").read_text(encoding="utf-8"), a, b)
     # Model values containing placeholder-like text are not rewritten.
     name = '${AGENT_A_NAME}'
     config = tomllib.loads(render(template, name, "requirements", "architecture"))
     assert config["model"]["model"] == name
+
+
+def test_admin_policy_is_reused_and_atomically_replaced():
+    template = (DEMO / "admin-caller.toml").read_text(encoding="utf-8")
+    default = render_admin(template, "agent-a", "agent-b")
+    customized = render_admin(template, "requirements", "architecture")
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "admin_config.toml"
+        write_admin(path, default)
+        assert path.read_text(encoding="utf-8") == default
+        assert stat.S_IMODE(path.stat().st_mode) == 0o444
+        first = path.stat()
+        write_admin(path, default)
+        assert path.stat().st_ino == first.st_ino
+        assert path.stat().st_mtime_ns == first.st_mtime_ns
+        write_admin(path, customized)
+        assert path.read_text(encoding="utf-8") == customized
+        assert stat.S_IMODE(path.stat().st_mode) == 0o444
+        assert list(Path(directory).iterdir()) == [path]

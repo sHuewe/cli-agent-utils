@@ -19,7 +19,7 @@ is an expected outcome, not a hard-coded orchestration rule.
 
 ## Start (Windows CMD or shell)
 
-Use Docker Desktop or Docker Engine with Compose v2.23.1 or later (for inline configs). From this directory:
+Use Docker Desktop or Docker Engine with Compose v2. From this directory:
 
 ```cmd
 copy .env.example .env
@@ -30,8 +30,7 @@ model is openai/gpt-oss-120b; change MODEL_NAME to another OpenRouter model
 that supports tool calls if desired. All three use that model independently.
 The model endpoint and admin credential policy are intentionally fixed to
 OpenRouter. For another provider, explicitly edit the model templates and
-the corresponding administrator host and credential policies (the caller's
-policy is mounted from the inline `admin-caller` Compose config).
+the corresponding administrator host and credential policies.
 
 ```cmd
 docker compose up --build -d
@@ -90,10 +89,12 @@ display names and the fixed Docker DNS names, certificate SANs and token
 files are independent of these aliases.
 
 After changing aliases, run `docker compose up -d` to recreate the
-orchestrator (no rebuild or certificate rotation required). Compose renders
-its read-only admin config from the inline `admin-caller` config; the
-startup script validates the aliases and renders the user config before
-starting cli-agent. The aliases change the exact tool approval names.
+orchestrator (no rebuild or certificate rotation required). The offline
+one-shot `config-init` service validates the aliases, renders the admin policy
+from `admin-caller.toml`, and publishes it to a dedicated named volume mounted
+read-only in the orchestrator. The startup script renders the user config and
+verifies the admin bindings before starting cli-agent. The init service has
+no access to the model API key or A2A credentials. The aliases change the exact tool approval names.
 
 No infrastructure edits or machine-wide admin policy are needed to change
 the domain. There is deliberately no dynamic agent-count configuration.
@@ -143,8 +144,9 @@ Cards and uses exact endpoint-bound `a2a.credentials` entries.
 The Web UI uses the existing localhost-only raw TCP relay and its own
 browser access token; the browser-to-local-UI link is HTTP, while **both
 A2A connections and model API calls use HTTPS**. Do not expose this demo
-to the public Internet. The containers run as an unprivileged user with
-read-only root filesystems. No sandbox executor is started.
+to the public Internet. The three long-running agent containers run as an unprivileged user with
+read-only root filesystems. The two offline init services write only to their
+respective named volumes. No sandbox executor is started.
 
 To verify TLS, discovery, rejected anonymous/wrong-peer token requests and
 authenticated JSON-RPC without spending model tokens:
@@ -164,7 +166,7 @@ Ordinary restarts reuse valid generated credentials. If cert-init finds
 incomplete, mismatched or expired credentials, it fails rather than silently
 replacing credentials while another service may still be using them. To rotate the CA,
 certificates and tokens, stop the stack and remove its named volumes
-(explicitly destructive to these demo credentials):
+(explicitly destructive to these demo credentials and the generated admin policy):
 
 ```cmd
 docker compose down -v
