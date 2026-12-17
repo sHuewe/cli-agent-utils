@@ -1,0 +1,10 @@
+[agent]
+name = "Northtrail catalog specialist"
+description = "Answers questions about fictional Northtrail products and their price, size and weight."
+version = "1.0.0"
+[[skills]]
+id = "northtrail-catalog"
+name = "Northtrail product catalog"
+description = "Product identifiers, backpacks, capacity, price and weight."
+tags = ["catalog", "backpacks"]
+examples = ["Which backpack costs under 100 EUR?"]

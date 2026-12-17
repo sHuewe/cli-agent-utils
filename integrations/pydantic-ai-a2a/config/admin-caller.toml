@@ -1,0 +1,25 @@
+[network]
+model_allowed_hosts = ["openrouter.ai"]
+mcp_allowed_hosts = []
+web_allowed_hosts = []
+a2a_allowed_hosts = ["pydantic-specialist"]
+[[network.tls_trust]]
+host = "pydantic-specialist"
+ca_file = "/run/caller/ca.pem"
+include_default_cas = false
+[[a2a.credentials]]
+name = "support"
+url = "https://pydantic-specialist:8443/"
+[a2a.credentials.from_env.authentication]
+bearer = "SUPPORT_A2A_TOKEN"
+[[model.credentials]]
+provider = "openai"
+host = "openrouter.ai"
+allowed_api_key_envs = ["OPENROUTER_API_KEY"]
+[sandbox]
+enabled = false
+[telemetry]
+enabled = false
+[security_audit]
+enabled = true
+revision = "pydantic-cli-a2a-demo"

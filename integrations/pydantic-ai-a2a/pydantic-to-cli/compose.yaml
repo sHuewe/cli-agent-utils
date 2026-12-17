@@ -1,0 +1,80 @@
+name: pydantic-to-cli-a2a
+x-model-env: &model-env
+  OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:?Set OPENROUTER_API_KEY in .env}"
+  MODEL_NAME: "${MODEL_NAME:-openai/gpt-oss-120b}"
+services:
+  cert-init:
+    build:
+      context: ..
+      target: cert-init
+      args:
+        A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
+    environment: {TLS_HOST: cli-specialist}
+    network_mode: none
+    read_only: true
+    tmpfs: ["/tmp:mode=0700"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    volumes: [server-credentials:/server, caller-credentials:/caller]
+  cli-specialist:
+    build:
+      context: ..
+      target: cli
+      args:
+        A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
+        CLI_AGENT_REQUIREMENT: "${CLI_AGENT_REQUIREMENT:-shuewe-cli-agent[a2a] @ git+https://github.com/sHuewe/cli-agent.git@f762b98b8f7f88579922c04a113e0ba431066586}"
+    init: true
+    environment:
+      <<: *model-env
+      TLS_HOST: cli-specialist
+    command:
+      - sh
+      - -c
+      - >-
+        python /opt/demo/render-config.py /opt/demo/config/cli-specialist.toml /tmp/config.toml &&
+        exec cli-agent-a2a-server --config /tmp/config.toml
+        --workspace /workspace --card /opt/demo/config/cards/catalog.toml
+        --with-os-read --approve-tool os__read_file --approve-tool os__list_files
+        --host 0.0.0.0 --port 8443
+        --public-url https://cli-specialist:8443/a2a
+        --tls-cert /run/server/server.crt --tls-key /run/server/server.key
+        --token-file /run/server/token.txt
+    networks: [a2a]
+    depends_on:
+      cert-init: {condition: service_completed_successfully}
+    volumes:
+      - server-credentials:/run/server:ro
+      - ../config/admin-specialist.toml:/etc/cli-agent/admin_config.toml:ro
+      - ../config/workspace:/workspace:ro
+    read_only: true
+    tmpfs: ["/tmp:mode=1777", "/home/agent:uid=10001,gid=10001,mode=0700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "python", "/opt/demo/healthcheck.py"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+  pydantic-caller:
+    build:
+      context: ..
+      target: pydantic
+      args:
+        A2A_BASE_IMAGE_PREFIX: "${A2A_BASE_IMAGE_PREFIX:-docker.io/library}"
+    init: true
+    command: ["python", "/opt/demo/pydantic_caller.py"]
+    environment: *model-env
+    networks: [a2a]
+    depends_on:
+      cli-specialist: {condition: service_healthy}
+    volumes: [caller-credentials:/run/caller:ro]
+    read_only: true
+    tmpfs: ["/tmp:mode=1777", "/home/agent:uid=10001,gid=10001,mode=0700"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+networks:
+  a2a: {driver: bridge}
+volumes:
+  server-credentials:
+  caller-credentials:
