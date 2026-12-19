@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["snapshot_id", "score", "category", "gate", "confidence", "report_markdown"],
+  "properties": {
+    "snapshot_id": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "score": {"type": ["integer", "null"], "minimum": 0, "maximum": 100},
+    "category": {"enum": ["A", "B", "C", "D", null]},
+    "gate": {"enum": ["BLOCKED", "REMEDIATION_OR_RISK_ACCEPTANCE_REQUIRED", "OPEN_WITH_FINDINGS", "OPEN", "NOT_ASSESSED"]},
+    "confidence": {"enum": ["High", "Medium", "Low"]},
+    "report_markdown": {"type": "string", "minLength": 100, "maxLength": 200000}
+  }
+}
