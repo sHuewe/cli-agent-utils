@@ -1,0 +1,9 @@
+{
+  "repo_path": "target",
+  "ref": "release/v1.2.0",
+  "profile": "pydantic",
+  "include": [],
+  "exclude": [],
+  "max_estimated_tokens": 350000,
+  "run_id": "v12-pydantic"
+}
