@@ -1,0 +1,18 @@
+{
+  "repo_path": "target",
+  "ref": "release/v1.2.0",
+  "profile": "filesystem",
+  "include": [
+    "src/cli_agent/native/workspace.py",
+    "src/cli_agent/platform/workspace*.py",
+    "src/cli_agent/platform/os*.py",
+    "src/cli_agent/security/filesystem_security.py",
+    "tests/contracts/test_workspace_security.py",
+    "tests/test_secure_native_workspace.py",
+    "docs/pydantic-ai-integration.md"
+  ],
+  "exclude": [],
+  "max_estimated_tokens": 200000,
+  "run_id": "v12-custom-workspace",
+  "review_mode": "astra"
+}

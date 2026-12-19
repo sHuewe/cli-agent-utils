@@ -1,0 +1,10 @@
+{
+  "repo_path": "target",
+  "ref": "release/v1.2.0",
+  "profile": "architecture",
+  "include": [],
+  "exclude": [],
+  "max_estimated_tokens": 850000,
+  "run_id": "v12-architecture",
+  "review_mode": "astra"
+}

@@ -1,0 +1,111 @@
+version = 1
+inputs = ["repo_path", "ref", "profile", "include", "exclude", "max_estimated_tokens", "run_id", "review_mode"]
+config = "config.toml"
+system_prompt_file = "flow/security_review/prompts/system.md"
+system_prompt_mode = "replace"
+
+[input_defaults]
+repo_path = "target"
+ref = "HEAD"
+profile = "architecture"
+include = []
+exclude = []
+max_estimated_tokens = 850000
+run_id = "review"
+review_mode = "astra"
+
+[[steps]]
+id = "snapshot"
+output = "security-review/${input.run_id}/snapshot.json"
+response_format = "json"
+overwrite_output = true
+
+[steps.python_script]
+path = "flow/security_review/snapshot.py"
+timeout_seconds = 300
+
+[[steps]]
+id = "review_sol"
+when = { ref = "input.review_mode", eq = "ensemble" }
+model = "openai/gpt-6.2-sol"
+prompt_file = "flow/security_review/prompts/review.md"
+response_format = "json"
+output_schema = "flow/security_review/schemas/review.json"
+output = "security-review/${input.run_id}/review-sol.json"
+overwrite_output = false
+workspace_access = "none"
+
+[steps.tool_policy]
+allowed_tools = []
+
+[steps.json_inputs.snapshot]
+path = "security-review/${input.run_id}/snapshot.json"
+
+[steps.output_validator]
+path = "flow/security_review/validate_review.py"
+retries = 0
+timeout_seconds = 60
+
+[[steps]]
+id = "review_opus"
+when = { ref = "input.review_mode", eq = "ensemble" }
+model = "anthropic/claude-opus-5.5"
+prompt_file = "flow/security_review/prompts/review.md"
+response_format = "json"
+output_schema = "flow/security_review/schemas/review.json"
+output = "security-review/${input.run_id}/review-opus.json"
+overwrite_output = false
+workspace_access = "none"
+
+[steps.tool_policy]
+allowed_tools = []
+
+[steps.json_inputs.snapshot]
+path = "security-review/${input.run_id}/snapshot.json"
+
+[steps.output_validator]
+path = "flow/security_review/validate_review.py"
+retries = 0
+timeout_seconds = 60
+
+[[steps]]
+id = "review_astra"
+model = "openai/gpt-6.2-astra"
+prompt_file = "flow/security_review/prompts/review.md"
+response_format = "json"
+output_schema = "flow/security_review/schemas/review.json"
+output = "security-review/${input.run_id}/review-astra.json"
+overwrite_output = false
+workspace_access = "none"
+
+[steps.tool_policy]
+allowed_tools = []
+
+[steps.json_inputs.snapshot]
+path = "security-review/${input.run_id}/snapshot.json"
+
+[steps.output_validator]
+path = "flow/security_review/validate_review.py"
+retries = 0
+timeout_seconds = 60
+
+[[steps]]
+id = "consolidate"
+when = { ref = "input.review_mode", eq = "ensemble" }
+model = "openai/gpt-6.2-sol"
+prompt_file = "flow/security_review/prompts/consolidate.md"
+output = "security-review/${input.run_id}/consolidated.md"
+overwrite_output = true
+workspace_access = "none"
+
+[steps.tool_policy]
+allowed_tools = []
+
+[steps.json_inputs.sol]
+path = "security-review/${input.run_id}/review-sol.json"
+
+[steps.json_inputs.opus]
+path = "security-review/${input.run_id}/review-opus.json"
+
+[steps.json_inputs.astra]
+path = "security-review/${input.run_id}/review-astra.json"

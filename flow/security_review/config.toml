@@ -1,0 +1,24 @@
+# Dedicated review config; admin policy must authorize this endpoint and credential source.
+[model]
+provider = "openai"
+model = "openai/gpt-6.2-astra"
+base_url = "https://openrouter.ai/api/v1"
+api_key_env = "OPENROUTER_API_KEY"
+timeout = 1800
+# This is a usage guard, not a provider context-window configuration.
+context_length = 1000000
+
+[agent]
+planning_enabled = false
+evidence_enabled = false
+sub_runs_enabled = false
+evidence_validation_enabled = false
+
+[skills]
+enabled = false
+
+[vision]
+enabled = false
+
+[logging]
+debug_trace = false

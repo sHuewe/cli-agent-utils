@@ -1,0 +1,10 @@
+{
+  "repo_path": "target",
+  "ref": "release/v1.2.0",
+  "profile": "filesystem",
+  "include": [],
+  "exclude": [],
+  "max_estimated_tokens": 550000,
+  "run_id": "v12-filesystem",
+  "review_mode": "astra"
+}
