@@ -1,6 +1,7 @@
 # Independent multi-model security review
 
-A reusable cli-agent 1.2.0 flow for a defensive, blind source review. It is
+A reusable cli-agent 1.2.0 flow for a defensive, blind source review with
+Astra alone by default or an optional independent three-model ensemble. It is
 particularly suited to cli-agent's Pydantic AI migration. It does not change
 the reviewed code, run its tests, execute repository scripts, enumerate live
 services or constitute a security approval.
@@ -62,6 +63,35 @@ The default config disables planning, evidence, sub-runs, Vision, skills
 and debug tracing; review effective settings including admin-mandated audit
 and output labeling. Do not copy real credentials into source files.
 
+## Recommended v1.2.0 review sequence
+
+Start with `pydantic` (framework trust contracts), then `architecture`
+(end-to-end product guardrails), then `filesystem` (Windows/Linux workspace
+boundary). Run the corresponding example input files, using the same pinned
+local commit in all three. No Flow TOML edits are required.
+
+```powershell
+foreach ($profile in @('pydantic', 'architecture', 'filesystem')) {
+    $inputs = "$utils/flow/security_review/examples/$profile.json"
+    python "$utils/flow/security_review/snapshot.py" --inspect $inputs
+    if ($LASTEXITCODE -ne 0) { throw "Snapshot inspection failed: $profile" }
+    # Review the manifest and token estimate before authorizing a paid run.
+}
+# Run each selected profile individually after inspection:
+$inputs = "$utils/flow/security_review/examples/pydantic.json"
+cli-agent-flow run flow/security_review/flow.toml --flow-root $utils --workspace . --input-file $inputs
+```
+
+All examples select only GPT-6.2 Astra. To request all three reviewers
+and consolidation, pass `--input review_mode=ensemble` explicitly. The
+Pydantic review is deliberately a **trust-contract inventory**, not an
+upstream source audit: it identifies product-enforced checks, framework
+assumptions, concrete gaps, missing evidence, negative contract tests
+and precise follow-up questions for pinned upstream source/API review.
+The filesystem profile has a separate platform-focused task. Neither
+uses the general numerical rubric. No upstream docs or packages are
+automatically fetched.
+
 ## Review profiles and inputs
 
 Every preset includes a small allowlist of present shared architecture,
@@ -74,7 +104,7 @@ slashes); user exclusions are applied after includes.
 | Profile | Focus |
 | --- | --- |
 | `architecture` | All product source except nonfunctional style/image/localized-doc assets; full review rubric, with tests/lockfile excluded by default |
-| `pydantic` | Native Agent/provider/deferred execution, phase orchestration, product policy, selected native contracts |
+| `pydantic` | Framework trust contracts: actual native paths, product-enforced invariants, upstream assumptions, verification/test plan |
 | `filesystem` | Protected workspace, OS MCP, Windows/POSIX boundaries, relevant tests |
 | `network` | TLS, provider/MCP/A2A, credentials, network policy and contracts |
 | `sandbox` | Docker executor, skills, script/runtime authorization |
@@ -101,6 +131,7 @@ All root inputs are documented in the examples:
 - `exclude`: additional patterns, default empty.
 - `max_estimated_tokens`: input budget, default 850,000; 10,000–950,000.
 - `run_id`: short unique folder name, e.g. `v12-pydantic`.
+- `review_mode`: `astra` (default, one model request) or `ensemble` (three independent reviews and consolidation).
 
 For example: `--input profile=filesystem --input run_id=v12-filesystem --input-json max_estimated_tokens=300000`.
 Supply the flags to override an example input file. The estimate uses
@@ -111,34 +142,41 @@ limits and correction turns consume additional capacity. Actual source
 bytes are separately bounded. If the estimate exceeds the configured
 budget, the flow fails before invoking models; choose a focused profile
 or narrower include list rather than silently dropping files. Keep
-headroom below each model's advertised context. The prior review prompt
-is sizable by design.
+headroom below each model's advertised context. The historical general-review rubric is sizable by design; the specialized Pydantic and filesystem tasks are shorter.
 
 ## Execution
 
 ```mermaid
 flowchart TD
     G[Local Git commit] --> S[Deterministic snapshot and manifest]
-    S --> A[GPT-6.2 Sol]
-    S --> B[Claude Opus 5.5]
-    S --> C[GPT-6.2 Astra]
-    A --> D[Validated independent JSON reports]
+    S --> C[GPT-6.2 Astra - always]
+    S -->|ensemble only| A[GPT-6.2 Sol]
+    S -->|ensemble only| B[Claude Opus 5.5]
+    C --> D[Validated independent JSON reports]
+    A --> D
     B --> D
-    C --> D
-    D --> E[Sol: compare and consolidate]
+    D -->|ensemble only| E[Sol: compare and consolidate]
     E --> F[Markdown report]
 ```
 
-The same review prompt (original cli-agent Review-2 German prompt copied
-from the repository, followed by scope and Pydantic AI instructions) and
-the identical Git snapshot are provided to each reviewer. Fresh cli-agent
+For a given profile, the same trusted review task and identical Git snapshot
+are provided to each selected reviewer. The snapshot helper chooses the task
+from a fixed mapping in the **separate trusted Flow Root**:
+`prompts/pydantic-review.md`, `prompts/filesystem-review.md`, or
+`prompts/general-review.md` (original Review-2 German rubric for other
+profiles). It carries this task as the top-level `review_task` field
+while every entry in `files` is untrusted repository evidence.
+No source file, LLM output or user-supplied path chooses the instructions.
+The selected task filename and all local pipeline files enter the snapshot
+identity. No upstream framework source or documentation is automatically fetched.
+ Fresh cli-agent
 sessions, empty tool allowlists, no workspace/MCP/data/skills tools and
 no previous model reports in reviewer prompts. Model choices are explicit
 static fields in `flow.toml`, because cli-agent does not let model-generated
 data change model or capability settings. If using different approved
 models or another OpenAI-compatible endpoint, edit a reviewed copy of
 the flow/config and adjust the consolidation prompt's model names.
-No hidden model calls are made by the snapshot helper. One consolidation
+No hidden model calls are made by the snapshot helper. In ensemble mode, one consolidation
 call receives only the completed JSON reports, not the source dump;
 findings must not be reclassified as verified merely by agreement.
 
@@ -152,10 +190,10 @@ or replace human review, dependency scans, and adversarial tests.
 
 Output under `security-review/<run_id>/`:
 - `snapshot.json`: commit, source manifest (SHA-256 per file), file contents,
-  estimated input tokens, pipeline fingerprint and snapshot ID.
-- `review-sol.json`, `review-opus.json`, `review-astra.json`: independent
-  structured review with `report_markdown`, score, category, gate, confidence.
-- `consolidated.md`: model-generated deduplicated finding list, disagreements,
+  trusted review task, estimated input tokens, pipeline fingerprint and snapshot ID.
+- `review-astra.json`: independent structured review with `report_markdown`, score, category, gate, confidence.
+- Ensemble only: `review-sol.json`, `review-opus.json` in the same format.
+- Ensemble only: `consolidated.md`: model-generated deduplicated finding list, disagreements,
   evidence gaps, release-risk considerations, and follow-up plan.
 
 For readability in PowerShell, e.g.
@@ -170,14 +208,12 @@ file hashes, scope and local pipeline file fingerprints) and the score
 fields match the scope. If source or pipeline changes, use a **new run_id**
 to keep the previous results; stale checkpoints fail validation. To
 deliberately replace rejected checkpoints, use cli-agent-flow's
-`--delete-invalid-checkpoints` option. Consolidation runs again after all
-three checkpoints are available. These are local workflow integrity checks,
+`--delete-invalid-checkpoints` option. In ensemble mode, consolidation runs again after all three checkpoints are available. The mode itself does not change the reviewer snapshot; use distinct run IDs if separate output folders are desired. These are local workflow integrity checks,
 not signed evidence against a trusted operator manually modifying files.
 Do not run concurrent flows in the same workspace or modify review state
 during execution.
 
-A full execution involves three potentially large paid model requests and
-one consolidation request, plus possible provider/runtime retries. Check
+A default execution involves one potentially large paid Astra request. Ensemble mode invokes three review requests and one consolidation request, plus possible provider/runtime retries. Check
 the provider context limits and pricing before running; no live request is
 needed for snapshot inspection, validation or the offline tests. Treat
 generated artifacts as sensitive: they contain source and security
@@ -193,5 +229,4 @@ python -m unittest discover -s flow/security_review/tests -v
 ```
 
 If cli-agent 1.2.0 is installed, the mocked flow integration test also
-exercises the actual runner, independent model prompts, consolidation,
-checkpoint resume and stale checkpoint rejection. No live OpenRouter calls.
+exercises the actual runner, single-model and ensemble selection, specialized task selection, independent model prompts, consolidation, checkpoint resume and stale checkpoint rejection. No live OpenRouter calls.

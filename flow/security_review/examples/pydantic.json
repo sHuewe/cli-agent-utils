@@ -4,6 +4,7 @@
   "profile": "pydantic",
   "include": [],
   "exclude": [],
-  "max_estimated_tokens": 350000,
-  "run_id": "v12-pydantic"
+  "max_estimated_tokens": 650000,
+  "run_id": "v12-pydantic",
+  "review_mode": "astra"
 }

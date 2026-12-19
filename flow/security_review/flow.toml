@@ -1,5 +1,5 @@
 version = 1
-inputs = ["repo_path", "ref", "profile", "include", "exclude", "max_estimated_tokens", "run_id"]
+inputs = ["repo_path", "ref", "profile", "include", "exclude", "max_estimated_tokens", "run_id", "review_mode"]
 config = "config.toml"
 system_prompt_file = "flow/security_review/prompts/system.md"
 system_prompt_mode = "replace"
@@ -12,6 +12,7 @@ include = []
 exclude = []
 max_estimated_tokens = 850000
 run_id = "review"
+review_mode = "astra"
 
 [[steps]]
 id = "snapshot"
@@ -25,6 +26,7 @@ timeout_seconds = 300
 
 [[steps]]
 id = "review_sol"
+when = { ref = "input.review_mode", eq = "ensemble" }
 model = "openai/gpt-6.2-sol"
 prompt_file = "flow/security_review/prompts/review.md"
 response_format = "json"
@@ -46,6 +48,7 @@ timeout_seconds = 60
 
 [[steps]]
 id = "review_opus"
+when = { ref = "input.review_mode", eq = "ensemble" }
 model = "anthropic/claude-opus-5.5"
 prompt_file = "flow/security_review/prompts/review.md"
 response_format = "json"
@@ -88,6 +91,7 @@ timeout_seconds = 60
 
 [[steps]]
 id = "consolidate"
+when = { ref = "input.review_mode", eq = "ensemble" }
 model = "openai/gpt-6.2-sol"
 prompt_file = "flow/security_review/prompts/consolidate.md"
 output = "security-review/${input.run_id}/consolidated.md"

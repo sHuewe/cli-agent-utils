@@ -13,5 +13,6 @@
   ],
   "exclude": [],
   "max_estimated_tokens": 200000,
-  "run_id": "v12-custom-workspace"
+  "run_id": "v12-custom-workspace",
+  "review_mode": "astra"
 }

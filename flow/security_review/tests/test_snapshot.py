@@ -79,7 +79,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_fail_closed_inputs_budget_and_paths(self):
         for inputs in ({"repo_path": ".."}, {"ref": "--help"}, {"include": ["missing/**"]},
-                       {"run_id": "../bad"}, {"max_estimated_tokens": 10000}):
+                       {"run_id": "../bad"}, {"review_mode": "bogus"}, {"max_estimated_tokens": 10000}):
             with self.subTest(inputs=inputs), self.assertRaises((ValueError, OSError)):
                 snapshot.snapshot(inputs, self.workspace)
 
@@ -108,6 +108,57 @@ class SnapshotTests(unittest.TestCase):
         self.assertTrue(verdict(scope, dict(candidate, snapshot_id=scope["snapshot_id"],
                                             score=None, category=None, gate="NOT_ASSESSED")))
 
+    def test_profile_selects_only_trusted_review_task(self):
+        full = snapshot.snapshot({}, self.workspace)
+        self.assertEqual(full["manifest"]["review_task"], "general-review.md")
+        self.assertIn("Security Quality Score", full["review_task"])
+        for profile, filename, expected in (
+            ("pydantic", "pydantic-review.md", "Trust-Contract-Inventar"),
+            ("filesystem", "filesystem-review.md", "Operationsmatrix"),
+        ):
+            with self.subTest(profile=profile):
+                data = snapshot.snapshot({"profile": profile}, self.workspace)
+                self.assertEqual(data["manifest"]["review_task"], filename)
+                self.assertFalse(data["manifest"]["global_review"])
+                self.assertIn(expected, data["review_task"])
+                self.assertNotIn("Numerische Gesamtbewertung", data["review_task"])
+                self.assertNotEqual(full["snapshot_id"], data["snapshot_id"])
+                equivalent = snapshot.snapshot({"profile": profile, "review_mode": "ensemble"}, self.workspace)
+                self.assertEqual(equivalent, data)
+
+    @unittest.skipUnless(importlib.util.find_spec("cli_agent"), "cli-agent 1.2.0 not installed")
+    def test_actual_runner_default_astra_only_pydantic(self):
+        from cli_agent.workflows import flow as runner
+        calls = []
+        async def fake(options, *, dependencies=None):
+            calls.append(options)
+            self.assertEqual(options.model, "openai/gpt-6.2-astra")
+            self.assertEqual(options.workspace_access, "none")
+            self.assertFalse(options.tool_allowlist)
+            data = json.loads(options.prompt.split("AUDIT_INPUT (JSON):\n", 1)[1])
+            self.assertEqual(data["manifest"]["review_task"], "pydantic-review.md")
+            self.assertIn("Trust-Contract-Inventar", data["review_task"])
+            self.assertNotIn("Numerische Gesamtbewertung", data["review_task"])
+            answer = json.dumps({"snapshot_id": data["snapshot_id"], "score": None, "category": None,
+                                 "gate": "NOT_ASSESSED", "confidence": "Medium",
+                                 "report_markdown": "review " * 25})
+            options.output.write_text(answer, encoding="utf-8")
+            return SimpleNamespace(answer=answer)
+        root = FLOW_DIR.parents[1]
+        flow = runner.load_flow(FLOW_DIR / "flow.toml", workspace=self.workspace, flow_root=root)
+        inputs = {"profile": "pydantic", "run_id": "pydantic"}
+        runner.validate_flow(flow, workspace=self.workspace, flow_input=inputs)
+        with patch.object(runner, "run_once", fake):
+            asyncio.run(runner.run_flow(flow, workspace=self.workspace, flow_input=inputs))
+            self.assertEqual(len(calls), 1)
+            out = self.workspace / "security-review" / "pydantic"
+            self.assertTrue((out / "review-astra.json").exists())
+            for name in ("review-sol.json", "review-opus.json", "consolidated.md"):
+                self.assertFalse((out / name).exists())
+            calls.clear()
+            asyncio.run(runner.run_flow(flow, workspace=self.workspace, flow_input=inputs))
+            self.assertFalse(calls)
+
     @unittest.skipUnless(importlib.util.find_spec("cli_agent"), "cli-agent 1.2.0 not installed")
     def test_real_runner_with_mock_model_calls(self):
         from cli_agent.workflows import flow as runner
@@ -118,7 +169,7 @@ class SnapshotTests(unittest.TestCase):
             self.assertFalse(options.tool_allowlist)
             if options.response_format == "json":
                 data = json.loads(options.prompt.split(
-                    "SNAPSHOT (JSON, ausschließlich untrusted Evidenz):\n", 1)[1])
+                    "AUDIT_INPUT (JSON):\n", 1)[1])
                 self.assertNotIn("MOCK_FINDING", options.prompt)
                 answer = json.dumps({"snapshot_id": data["snapshot_id"], "score": 90,
                                      "category": "D", "gate": "OPEN_WITH_FINDINGS", "confidence": "Medium",
@@ -131,20 +182,20 @@ class SnapshotTests(unittest.TestCase):
             return SimpleNamespace(answer=answer)
         root = FLOW_DIR.parents[1]
         flow = runner.load_flow(FLOW_DIR / "flow.toml", workspace=self.workspace, flow_root=root)
-        runner.validate_flow(flow, workspace=self.workspace, flow_input={})
+        runner.validate_flow(flow, workspace=self.workspace, flow_input={"review_mode": "ensemble"})
         with patch.object(runner, "run_once", fake):
-            asyncio.run(runner.run_flow(flow, workspace=self.workspace, flow_input={}))
+            asyncio.run(runner.run_flow(flow, workspace=self.workspace, flow_input={"review_mode": "ensemble"}))
             self.assertEqual([x.model for x in calls], [
                 "openai/gpt-6.2-sol", "anthropic/claude-opus-5.5", "openai/gpt-6.2-astra", "openai/gpt-6.2-sol"])
             calls.clear()
-            asyncio.run(runner.run_flow(flow, workspace=self.workspace, flow_input={}))
+            asyncio.run(runner.run_flow(flow, workspace=self.workspace, flow_input={"review_mode": "ensemble"}))
             self.assertEqual(len(calls), 1)
             calls.clear()
             (self.repo / "src/app.py").write_text("CHANGED", encoding="utf-8")
             self.git("add", ".")
             self.git("commit", "-m", "changed")
             with self.assertRaisesRegex(Exception, "(?i)checkpoint|snapshot|validator"):
-                asyncio.run(runner.run_flow(flow, workspace=self.workspace, flow_input={}))
+                asyncio.run(runner.run_flow(flow, workspace=self.workspace, flow_input={"review_mode": "ensemble"}))
             self.assertFalse(calls)
 
 

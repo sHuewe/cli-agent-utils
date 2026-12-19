@@ -26,8 +26,13 @@ PROFILES = {
     "pydantic": ["src/cli_agent/native/**", "src/cli_agent/runtime/**", "src/cli_agent/models/**",
                  "src/cli_agent/security/**", "src/cli_agent/settings/**", "src/cli_agent/state/**",
                  "src/cli_agent/platform/execution.py", "src/cli_agent/platform/workspace*.py",
-                 "src/cli_agent/platform/os*.py", "tests/contracts/test_native_runtime.py",
-                 "tests/test_native*.py", "tests/test_reusable_native_components.py"],
+                 "src/cli_agent/platform/os*.py", "src/cli_agent/sandbox/**",
+                 "src/cli_agent/platform/telemetry.py", "src/cli_agent/platform/logging_setup.py",
+                 "tests/contracts/test_native_runtime.py", "tests/contracts/test_workspace_security.py",
+                 "tests/contracts/test_external_mcp.py", "tests/contracts/test_network_and_audit.py",
+                 "tests/contracts/test_knowledge_and_delegation.py", "tests/test_native*.py",
+                 "tests/test_secure_native_workspace.py", "tests/test_reusable_native_components.py",
+                 "tests/test_sandbox_runtime.py", "tests/test_skills.py"],
     "filesystem": ["src/cli_agent/security/**", "src/cli_agent/native/workspace.py",
                    "src/cli_agent/platform/**", "src/cli_agent/settings/**", "src/cli_agent/workflows/flow_filesystem*.py",
                    "src/cli_agent/runtime/agent_tool_calls.py", "src/cli_agent/runtime/agent_mcp.py",
@@ -151,6 +156,14 @@ def snapshot(inputs, workspace):
     profile = inputs.get("profile", "architecture")
     if profile not in PROFILES:
         raise ValueError(f"Unknown profile; choose from {', '.join(PROFILES)}")
+    review_mode = inputs.get("review_mode", "astra")
+    if review_mode not in ("astra", "ensemble"):
+        raise ValueError("review_mode must be astra or ensemble")
+    # Static mapping from the trusted flow root: never read instructions
+    # from the source repository, model output or a path supplied by inputs.
+    task_name = {"pydantic": "pydantic-review.md", "filesystem": "filesystem-review.md"}.get(
+        profile, "general-review.md")
+    review_task = (ROOT / "prompts" / task_name).read_text(encoding="utf-8")
     custom = patterns(inputs.get("include", []), "include")
     include = custom or COMMON + PROFILES[profile]
     exclude = patterns(inputs.get("exclude", []), "exclude")
@@ -204,10 +217,10 @@ def snapshot(inputs, workspace):
     manifest = {"commit": commit, "profile": profile, "global_review": profile == "architecture" and not custom and not exclude,
                 "include": include, "exclude": list(EXCLUDED) + exclude,
                 "omitted_selected_paths": omissions, "file_count": len(files), "source_bytes": total,
-                "pipeline_sha256": pipeline_fingerprint()}
+                "review_task": task_name, "pipeline_sha256": pipeline_fingerprint()}
     identity = digest(canonical({"manifest": manifest, "files": [
         {"path": f["path"], "sha256": f["sha256"]} for f in files]}))
-    result = {"snapshot_id": identity, "manifest": manifest, "files": files}
+    result = {"snapshot_id": identity, "manifest": manifest, "review_task": review_task, "files": files}
     # Heuristic only (3.5 UTF-8 bytes/token): serialized JSON escapes, prompt and schema plus
     # 16k estimated tokens for runtime instructions and envelope overhead.
     rendered_bytes = len(json.dumps(result, ensure_ascii=False).encode("utf-8"))
