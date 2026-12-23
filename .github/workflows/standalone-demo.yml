@@ -1,0 +1,66 @@
+name: Standalone pip demo
+
+on:
+  pull_request:
+    paths:
+      - "integrations/cli-agent-standalone/**"
+      - ".github/workflows/standalone-demo.yml"
+  push:
+    branches: [main]
+    paths:
+      - "integrations/cli-agent-standalone/**"
+      - ".github/workflows/standalone-demo.yml"
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      # Run from outside the application to exercise script-relative paths.
+      # --version installs the environment without requiring a live LLM.
+      - name: Linux launcher (first run)
+        if: runner.os == 'Linux'
+        run: ./integrations/cli-agent-standalone/start.sh --version
+      - name: Windows launcher (first run)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call integrations\cli-agent-standalone\start.cmd --version
+      - name: Linux launcher (reuse existing environment)
+        if: runner.os == 'Linux'
+        env:
+          PIP_NO_INDEX: "1"
+          PIP_DISABLE_PIP_VERSION_CHECK: "1"
+        run: ./integrations/cli-agent-standalone/start.sh --version
+      - name: Windows launcher (reuse existing environment)
+        if: runner.os == 'Windows'
+        env:
+          PIP_NO_INDEX: "1"
+          PIP_DISABLE_PIP_VERSION_CHECK: "1"
+        shell: cmd
+        run: call integrations\cli-agent-standalone\start.cmd --version
+      - name: Validate loaded application configuration and Web UI dependencies
+        working-directory: integrations/cli-agent-standalone
+        shell: bash
+        env:
+          DEMO_PYTHON: ${{ runner.os == 'Windows' && './.venv/Scripts/python.exe' || './.venv/bin/python' }}
+        run: >-
+          "$DEMO_PYTHON" -c "from pathlib import Path;
+          from cli_agent.settings.config import load_config;
+          from cli_agent.settings.project_config import read_project_system_prompt;
+          from cli_agent.interfaces.web_ui import ensure_web_ui_available;
+          workspace = Path('workspace').resolve();
+          config = load_config(Path('config.toml'), workspace=workspace);
+          assert config.model.provider == 'ollama';
+          assert config.model.base_url == 'http://127.0.0.1:11434';
+          assert config.ui.title == 'Demo Product Support';
+          assert not config.skills.enabled;
+          assert 'Northstar Portal' in read_project_system_prompt(workspace, config.agent.system_prompt);
+          ensure_web_ui_available()"

@@ -9,7 +9,7 @@ if errorlevel 1 (
     exit /b 1
 )
 
-uv run --locked cli-agent --config config.toml --workspace workspace --with-web-ui --with-os-read %*
+uv run --frozen cli-agent --config config.toml --workspace workspace --with-web-ui --with-os-read %*
 set "EXIT_CODE=%ERRORLEVEL%"
 popd
 exit /b %EXIT_CODE%

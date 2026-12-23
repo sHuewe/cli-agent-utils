@@ -7,4 +7,4 @@ if ! command -v uv >/dev/null 2>&1; then
     exit 1
 fi
 
-exec uv run --locked cli-agent --config config.toml --workspace workspace --with-web-ui --with-os-read "$@"
+exec uv run --frozen cli-agent --config config.toml --workspace workspace --with-web-ui --with-os-read "$@"
